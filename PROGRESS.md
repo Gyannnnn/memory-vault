@@ -46,7 +46,7 @@ Runs on localhost for now; media via short-lived presigned S3 URLs (CloudFront a
 | M0 Web foundation and security screens     | done (checked by the owner 2026-11-24) |
 | M1 Browse                                  | done (checked by the owner 2026-11-25) |
 | M2 Upload, video, downloads, motion photos | done (owner moved on 2026-11-25)       |
-| M3 Organise, share and protect             | built, awaiting check-in               |
+| M3 Organise, share and protect             | done (owner moved on 2026-11-27)       |
 | M4 People, OCR, trips                      | todo                                   |
 | M5 Account continuity                      | todo                                   |
 | M6 Stats, cost, encrypted folders          | todo                                   |
@@ -78,7 +78,7 @@ M2 delivered (2026-11-25):
 M3 delivered (2026-11-26):
 
 - **Favourites and albums:** a heart in the viewer (or `.`), on a selection and on tiles; albums made from a selection or the Albums page, renamed, given a cover, downloaded as a zip. Albums hold references only.
-- **Trash:** from a selection or the viewer (Delete key), with Undo; the Trash page shows days left, restores, and deletes now. Deletion for good happens 30 days later (nightly) or on "Delete now": S3 delete markers, versions kept 30 more days. Uploads (CLI and browser) report trashed and deleted content instead of re-adding it. **Waiting on the owner:** the two console steps in `docs/setup/phase-2-aws-setup.md` (Object Lock, updated policy), then `pnpm aws:verify`; until then nothing is deleted from S3 and due items wait in Trash with the reason.
+- **Trash:** from a selection or the viewer (Delete key), with Undo; the Trash page shows days left, restores, and deletes now. Deletion for good happens 30 days later (nightly) or on "Delete now": S3 delete markers, versions kept 30 more days. Uploads (CLI and browser) report trashed and deleted content instead of re-adding it. **AWS (done by the owner 2026-11-27):** Object Lock (governance, fixed 30-day retention) and the updated policy from `docs/setup/phase-2-aws-setup.md`; `pnpm aws:verify` passes every check. For a short while the bucket default was the console's newer "variable retention with event hold": object versions written then keep an event hold until it is released with an admin key, so if one of them is later deleted, its old version stays until then (a few files; negligible).
 - **Share links** to a photo, an album or a folder: expiry, optional password, downloads on or off, Settings › Sharing to copy or turn off; visitors see `/s/<token>` without signing in. They open only on this laptop until the app is deployed.
 - **Duplicates** (Manage › Duplicates): look-alikes side by side with the best copy suggested; keep what you choose, the rest go to Trash. On the real library: 3,114 groups (1,718 pairs, largest 58) among 19,593 hashed items, about 14 GB in the non-best copies.
 - **Activity** (Settings › Activity): sign-ins, links, downloads, exports and deletions with time, device and address.
