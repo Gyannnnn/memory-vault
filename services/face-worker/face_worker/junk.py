@@ -3,12 +3,13 @@ versus a personal photograph. Scores only order the review; they never delete or
 
 from __future__ import annotations
 
-import os
+# First: switches onnxruntime telemetry off and Hugging Face offline before they load.
+from .runtime import session  # isort: skip
+
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-import onnxruntime as ort
 from huggingface_hub import hf_hub_download
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
@@ -46,18 +47,23 @@ class JunkScore:
     label: str
 
 
+def _pixels(image: Image.Image) -> np.ndarray:
+    """CLIP's input: the centre square at 224 px, normalised, channels first."""
+    image = image.convert("RGB")
+    scale = SIZE / min(image.size)
+    image = image.resize(
+        (max(SIZE, round(image.width * scale)), max(SIZE, round(image.height * scale))),
+        Image.Resampling.BICUBIC,
+    )
+    left, top = (image.width - SIZE) // 2, (image.height - SIZE) // 2
+    image = image.crop((left, top, left + SIZE, top + SIZE))
+    pixels = (np.asarray(image, dtype=np.float32) / 255.0 - MEAN) / STD
+    return pixels.transpose(2, 0, 1)
+
+
 def _preprocess(path: Path) -> np.ndarray:
     with Image.open(path) as image:
-        image = ImageOps.exif_transpose(image).convert("RGB")
-        scale = SIZE / min(image.size)
-        image = image.resize(
-            (max(SIZE, round(image.width * scale)), max(SIZE, round(image.height * scale))),
-            Image.Resampling.BICUBIC,
-        )
-        left, top = (image.width - SIZE) // 2, (image.height - SIZE) // 2
-        image = image.crop((left, top, left + SIZE, top + SIZE))
-        pixels = (np.asarray(image, dtype=np.float32) / 255.0 - MEAN) / STD
-    return pixels.transpose(2, 0, 1)
+        return _pixels(ImageOps.exif_transpose(image))
 
 
 def _normalise(vectors: np.ndarray) -> np.ndarray:
@@ -69,28 +75,27 @@ class JunkClassifier:
         def fetch(name: str) -> str:
             return hf_hub_download(repo, name, revision=revision, cache_dir=model_dir)
 
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = max(1, (os.cpu_count() or 2) // 2)
-        self.vision = ort.InferenceSession(
-            fetch("onnx/vision_model_quantized.onnx"), options, providers=["CPUExecutionProvider"]
-        )
-        text = ort.InferenceSession(
-            fetch("onnx/text_model_quantized.onnx"), options, providers=["CPUExecutionProvider"]
-        )
-        tokenizer = Tokenizer.from_file(fetch("tokenizer.json"))
-        tokenizer.enable_padding(length=77, pad_id=49407)
-        tokenizer.enable_truncation(max_length=77)
+        self.vision = session(fetch("onnx/vision_model_quantized.onnx"))
+        self.text = session(fetch("onnx/text_model_quantized.onnx"))
+        self.tokenizer = Tokenizer.from_file(fetch("tokenizer.json"))
+        self.tokenizer.enable_padding(length=77, pad_id=49407)
+        self.tokenizer.enable_truncation(max_length=77)
 
         self.labels = list(JUNK_PROMPTS) + list(KEEP_PROMPTS)
         self.junk_count = len(JUNK_PROMPTS)
-        prompts = list(JUNK_PROMPTS.values()) + list(KEEP_PROMPTS.values())
-        encoded = tokenizer.encode_batch(prompts)
-        input_ids = np.array([item.ids for item in encoded], dtype=np.int64)
-        attention = np.array([item.attention_mask for item in encoded], dtype=np.int64)
-        feeds = {"input_ids": input_ids}
-        if "attention_mask" in {node.name for node in text.get_inputs()}:
-            feeds["attention_mask"] = attention
-        self.text_embeddings = _normalise(text.run(["text_embeds"], feeds)[0])
+        self.text_embeddings = self.encode(list(JUNK_PROMPTS.values()) + list(KEEP_PROMPTS.values()))
+
+    def encode(self, prompts: list[str]) -> np.ndarray:
+        """Normalised CLIP text embeddings, one row per prompt."""
+        encoded = self.tokenizer.encode_batch(prompts)
+        feeds = {"input_ids": np.array([item.ids for item in encoded], dtype=np.int64)}
+        if "attention_mask" in {node.name for node in self.text.get_inputs()}:
+            feeds["attention_mask"] = np.array([item.attention_mask for item in encoded], dtype=np.int64)
+        return _normalise(self.text.run(["text_embeds"], feeds)[0])
+
+    def embed(self, image: Image.Image) -> np.ndarray:
+        """Normalised CLIP embedding of one image already in memory."""
+        return _normalise(self.vision.run(["image_embeds"], {"pixel_values": _pixels(image)[None]})[0])[0]
 
     def score(self, paths: list[Path]) -> list[JunkScore | None]:
         results: list[JunkScore | None] = [None] * len(paths)

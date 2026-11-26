@@ -81,14 +81,26 @@ services:
   ml:
     build:
       context: services/face-worker
+      target: runtime
     image: memory-vault-ml:local
     profiles: [app]
     restart: unless-stopped
+    # Shares the Docker VM with Postgres and ffmpeg.
+    mem_limit: 1536m
     environment:
       CLIP_REPO: Xenova/clip-vit-base-patch32
       CLIP_REVISION: 6b7c523703ae26e39be4b03774966f8571c7f523
       MODEL_DIR: /models
       ALLOWED_ROOTS: /mnt/sources
+      # Models come from the models volume only (fetch them once with ML_OFFLINE=0).
+      ML_OFFLINE: '1'
+      ML_THREADS: '4'
+      ML_SLOTS: '2'
+      ORT_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    # onnxruntime's telemetry collector resolves to nowhere inside this container.
+    extra_hosts:
+      - 'mobile.events.data.microsoft.com:127.0.0.1'
     ports:
       - '127.0.0.1:${VAULT_ML_PORT:-8090}:8090'
     volumes:
