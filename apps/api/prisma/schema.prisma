@@ -50,6 +50,9 @@ model User {
   deletedContent DeletedContent[]
   shareLinks     ShareLink[]
   duplicateDismissals DuplicateDismissal[]
+  people              Person[]
+  faces               Face[]
+  faceRejections      FaceRejection[]
 
   @@map("users")
 }
@@ -207,6 +210,13 @@ model Asset {
   processedAt          DateTime?   @map("processed_at") @db.Timestamptz(3)
   processingError      String?     @map("processing_error")
   favoriteAt           DateTime?   @map("favorite_at") @db.Timestamptz(3)
+  /// When faces and text were looked for (null: not yet).
+  analyzedAt           DateTime?   @map("analyzed_at") @db.Timestamptz(3)
+  analysisError        String?     @map("analysis_error")
+  /// 0–1: how much it looks like something with text to read.
+  textScore            Float?      @map("text_score") @db.Real
+  /// Text read in the photo (OCR), when it looked like it had some. Part of the search document.
+  ocrText              String?     @map("ocr_text")
   /// In Trash since. Purged 30 days later, or sooner when `purgeRequestedAt` is set ("Delete now").
   deletedAt            DateTime?   @map("deleted_at") @db.Timestamptz(3)
   purgeRequestedAt     DateTime?   @map("purge_requested_at") @db.Timestamptz(3)
@@ -225,6 +235,7 @@ model Asset {
   coverOf        Album[]         @relation("AlbumCover")
   dismissedAsA   DuplicateDismissal[] @relation("DismissedA")
   dismissedAsB   DuplicateDismissal[] @relation("DismissedB")
+  faces          Face[]
 
   @@unique([userId, sha256])
   @@index([userId, takenAt(sort: Desc), id])
@@ -468,4 +479,64 @@ model DuplicateDismissal {
 
   @@id([userId, assetA, assetB])
   @@map("duplicate_dismissals")
+}
+
+/// Someone whose face appears in the library. Unnamed until the owner names them; named or
+/// hidden people (and faces the owner placed) are never regrouped automatically.
+model Person {
+  id          String          @id @db.Uuid
+  userId      String          @map("user_id") @db.Uuid
+  name        String?
+  hidden      Boolean         @default(false)
+  coverFaceId String?         @map("cover_face_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cover       Face?           @relation("PersonCover", fields: [coverFaceId], references: [id], onDelete: SetNull)
+  faces       Face[]          @relation("PersonFaces")
+  rejections  FaceRejection[]
+
+  @@index([userId])
+  @@map("people")
+}
+
+/// A face found in a photo: where (fractions of the image) and its ArcFace fingerprint.
+/// Rows are written with SQL (the vector column); see migration 20261127090000_people.
+model Face {
+  id         String                   @id @db.Uuid
+  userId     String                   @map("user_id") @db.Uuid
+  assetId    String                   @map("asset_id") @db.Uuid
+  personId   String?                  @map("person_id") @db.Uuid
+  x          Float                    @db.Real
+  y          Float                    @db.Real
+  w          Float                    @db.Real
+  h          Float                    @db.Real
+  score      Float                    @db.Real
+  quality    Float                    @db.Real
+  embedding  Unsupported("vector(512)")
+  /// auto: grouped by the app; user: placed by the owner.
+  assigned   String                   @default("auto")
+  createdAt  DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  user       User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asset      Asset                    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  person     Person?                  @relation("PersonFaces", fields: [personId], references: [id], onDelete: SetNull)
+  coverOf    Person[]                 @relation("PersonCover")
+  rejections FaceRejection[]
+
+  @@index([assetId])
+  @@index([userId, personId])
+  @@map("faces")
+}
+
+/// "Not this person": this face is never put with this person again.
+model FaceRejection {
+  userId   String @map("user_id") @db.Uuid
+  faceId   String @map("face_id") @db.Uuid
+  personId String @map("person_id") @db.Uuid
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  face     Face   @relation(fields: [faceId], references: [id], onDelete: Cascade)
+  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@id([faceId, personId])
+  @@map("face_rejections")
 }

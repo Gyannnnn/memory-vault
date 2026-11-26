@@ -47,6 +47,10 @@ const appSchema = awsSchema.extend({
   SIGNUP_MODE: z.enum(['closed', 'invite', 'open']).default('closed'),
   DEFAULT_QUOTA_BYTES: z.coerce.bigint().default(1n << 40n),
   LOCAL_PATH_MAP: z.string().default(''),
+  /** The local ML service (faces, text in photos); never anything outside this machine. */
+  ML_URL: z.url().default('http://127.0.0.1:8090'),
+  /** Photos analysed at once by the worker. */
+  ANALYZE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
 });
 
 export type AwsEnv = z.infer<typeof awsSchema>;

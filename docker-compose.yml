@@ -73,6 +73,7 @@ services:
     environment:
       <<: *app-environment
       INGEST_CONCURRENCY: ${VAULT_INGEST_CONCURRENCY:-4}
+      ML_URL: http://ml:8090
     volumes:
       - ${VAULT_LAPTOP_SOURCE_DIR:-./docker/empty}:/mnt/sources/laptop:ro
       - ${VAULT_STAGING_DIR:-./docker/empty}:/mnt/sources/staging:ro

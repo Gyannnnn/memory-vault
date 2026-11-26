@@ -29,7 +29,7 @@ export const VARIANTS = [
 ] as const;
 
 type IngestContext = Pick<AppContext, 'db' | 's3' | 'env' | 'logger'> & {
-  jobs?: Pick<Jobs, 'transcode' | 'motion'>;
+  jobs?: Pick<Jobs, 'transcode' | 'motion' | 'analyze'>;
 };
 
 /** Produces a file sharp can read for the asset, or null when there is nothing to show. */
@@ -188,6 +188,17 @@ export async function processIngest(ctx: IngestContext, job: IngestJob): Promise
           ELSE nearest_place(gps_latitude, gps_longitude) END
         WHERE id = ${asset.id}::uuid`;
     });
+    if (
+      (asset.kind === 'photo' || asset.kind === 'raw') &&
+      derivatives.some((item) => item.variant === 'lg')
+    ) {
+      // Faces and text next, from the local copy when there is one.
+      await ctx.jobs?.analyze({
+        userId: job.userId,
+        assetId: asset.id,
+        ...(job.localPath ? { localPath: job.localPath } : {}),
+      });
+    }
     if (asset.kind === 'video') {
       // Streaming versions next; a local copy makes that much quicker, so those go first.
       await ctx.jobs?.transcode(

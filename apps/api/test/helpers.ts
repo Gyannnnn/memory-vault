@@ -6,6 +6,7 @@ import { closeContext, createContext, type AppContext } from '../src/context';
 import { createDb, type Db } from '../src/db';
 import { env, resetEnvForTests } from '../src/env';
 import { createApp } from '../src/http/app';
+import type { AnalyzeJob } from '../src/people/analyze';
 import type { IngestJob, Jobs, TranscodeJob } from '../src/workers/queues';
 
 export const PASSWORD = 'correct horse battery staple';
@@ -29,6 +30,11 @@ export class FakeJobs implements Jobs {
   readonly purges: string[] = [];
   purge(userId: string): Promise<void> {
     this.purges.push(userId);
+    return Promise.resolve();
+  }
+  readonly analyzed: AnalyzeJob[] = [];
+  analyze(job: AnalyzeJob): Promise<void> {
+    this.analyzed.push(job);
     return Promise.resolve();
   }
   close(): Promise<void> {

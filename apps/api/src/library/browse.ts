@@ -76,7 +76,8 @@ export function prefixQuery(text: string): string | null {
   return words.length ? words.map((word) => `${word}:*`).join(' & ') : null;
 }
 
-const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+const escapeLike = (text: string) => text.replace(/[\\%_]/g, (char) => `\\${char}`);
+const likePattern = (text: string) => `%${escapeLike(text)}%`;
 
 function addDays(date: string, days: number): string {
   const value = new Date(`${date}T00:00:00Z`);
@@ -169,16 +170,24 @@ export class BrowseService {
     if (query.kind?.length) conditions.push(Prisma.sql`a.kind::text = ANY(${query.kind}::text[])`);
     if (query.q) {
       const tsquery = prefixQuery(query.q);
+      // People are found by the start of any word of their name ("ani" finds "Anita Das").
+      const named = Prisma.sql`EXISTS (
+        SELECT 1 FROM faces f JOIN people p ON p.id = f.person_id
+        WHERE f.asset_id = a.id AND (p.name ILIKE ${`${escapeLike(query.q)}%`} OR p.name ILIKE ${`% ${escapeLike(query.q)}%`}))`;
       conditions.push(
         tsquery
-          ? Prisma.sql`(a.search_tsv @@ to_tsquery('simple', ${tsquery}) OR a.original_name ILIKE ${likePattern(query.q)})`
-          : Prisma.sql`a.original_name ILIKE ${likePattern(query.q)}`,
+          ? Prisma.sql`(a.search_tsv @@ to_tsquery('simple', ${tsquery}) OR a.original_name ILIKE ${likePattern(query.q)} OR ${named})`
+          : Prisma.sql`(a.original_name ILIKE ${likePattern(query.q)} OR ${named})`,
       );
     }
     if (query.from) conditions.push(Prisma.sql`a.local_at >= ${query.from}::timestamp`);
     if (query.to) conditions.push(Prisma.sql`a.local_at < ${addDays(query.to, 1)}::timestamp`);
     if (query.camera) conditions.push(Prisma.sql`a.camera_model = ${query.camera}`);
     if (query.favorite) conditions.push(Prisma.sql`a.favorite_at IS NOT NULL`);
+    for (const person of query.person ?? []) {
+      conditions.push(Prisma.sql`EXISTS (
+        SELECT 1 FROM faces f WHERE f.asset_id = a.id AND f.person_id = ${person}::uuid)`);
+    }
     if (query.album) {
       conditions.push(Prisma.sql`EXISTS (
         SELECT 1 FROM album_items ai WHERE ai.asset_id = a.id AND ai.album_id = ${query.album}::uuid)`);
@@ -261,7 +270,12 @@ export class BrowseService {
         WHERE ${where} GROUP BY 1 ORDER BY 2 DESC`;
       const kinds = await tx.$queryRaw<{ kind: MediaKind; count: number }[]>`
         SELECT a.kind::text AS kind, count(*)::int AS count FROM assets a WHERE ${where} GROUP BY 1 ORDER BY 2 DESC`;
-      return { years, cameras, places, sources, kinds };
+      const people = await tx.$queryRaw<{ id: string; name: string; count: number }[]>`
+        SELECT p.id, p.name, count(DISTINCT a.id)::int AS count
+        FROM people p JOIN faces f ON f.person_id = p.id JOIN assets a ON a.id = f.asset_id
+        WHERE p.name IS NOT NULL AND NOT p.hidden AND ${where}
+        GROUP BY p.id, p.name ORDER BY 3 DESC, 2 LIMIT 50`;
+      return { years, cameras, places, sources, kinds, people };
     });
   }
 
@@ -283,6 +297,20 @@ export class BrowseService {
         where: { assetId, deletedAt: null },
         select: { folderId: true, name: true },
       });
+      const faces = await tx.$queryRaw<
+        {
+          id: string;
+          person_id: string | null;
+          name: string | null;
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+        }[]
+      >`
+        SELECT f.id, f.person_id, p.name, f.x, f.y, f.w, f.h
+        FROM faces f LEFT JOIN people p ON p.id = f.person_id
+        WHERE f.asset_id = ${assetId}::uuid ORDER BY f.x`;
       const albums = await tx.albumItem.findMany({
         where: { assetId },
         select: { album: { select: { id: true, name: true } } },
@@ -327,6 +355,13 @@ export class BrowseService {
           path: [folderPaths.get(entry.folderId), entry.name].filter(Boolean).join('/'),
         })),
         albums: albums.map((item) => item.album),
+        faces: faces.map((face) => ({
+          faceId: face.id,
+          personId: face.person_id,
+          name: face.name,
+          box: [face.x, face.y, face.w, face.h] as [number, number, number, number],
+        })),
+        text: asset.ocrText,
         preview:
           variants.has('lg') && variants.has('md')
             ? {

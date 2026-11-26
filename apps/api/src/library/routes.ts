@@ -7,6 +7,9 @@ import {
   dismissDuplicatesRequest,
   duplicatesQuery,
   favoriteRequest,
+  mergePeopleRequest,
+  removeFromPersonRequest,
+  updatePersonRequest,
   updateAlbumRequest,
   onThisDayQuery,
   exportPageQuery,
@@ -25,6 +28,7 @@ import { authOf, requestMeta } from '../http/auth-middleware';
 import { notFound, parse } from '../http/errors';
 import { UploadService } from '../uploads/service';
 import { AlbumService } from './albums';
+import { PeopleService } from '../people/people';
 import { BrowseService } from './browse';
 import { DuplicateService } from './duplicates';
 import { MediaUrlSigner } from './media-urls';
@@ -49,6 +53,7 @@ export function libraryRoutes(ctx: AppContext): Router {
   const trash = new TrashService(ctx);
   const duplicates = new DuplicateService(ctx);
   const urls = new MediaUrlSigner(ctx);
+  const people = new PeopleService(ctx);
 
   router.post('/assets/origins', async (request, response) => {
     const { items } = parse(recordOriginsRequest, request.body);
@@ -93,6 +98,31 @@ export function libraryRoutes(ctx: AppContext): Router {
   router.post('/duplicates/dismiss', async (request, response) => {
     const { assetIds } = parse(dismissDuplicatesRequest, request.body);
     response.json(await duplicates.dismiss(authOf(request).userId, assetIds));
+  });
+
+  router.get('/people', async (request, response) => {
+    response.json(await people.list(authOf(request).userId));
+  });
+
+  router.get('/people/:id', async (request, response) => {
+    response.json(await people.get(authOf(request).userId, parse(z.uuid(), request.params.id)));
+  });
+
+  router.patch('/people/:id', async (request, response) => {
+    const input = parse(updatePersonRequest, request.body);
+    response.json(await people.update(authOf(request).userId, parse(z.uuid(), request.params.id), input));
+  });
+
+  router.post('/people/:id/merge', async (request, response) => {
+    const { into } = parse(mergePeopleRequest, request.body);
+    response.json(await people.merge(authOf(request).userId, parse(z.uuid(), request.params.id), into));
+  });
+
+  router.post('/people/:id/remove', async (request, response) => {
+    const { assetIds } = parse(removeFromPersonRequest, request.body);
+    response.json(
+      await people.removeAssets(authOf(request).userId, parse(z.uuid(), request.params.id), assetIds),
+    );
   });
 
   router.get('/albums', async (request, response) => {

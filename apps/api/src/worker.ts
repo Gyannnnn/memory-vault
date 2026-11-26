@@ -2,6 +2,8 @@ import { Queue, Worker } from 'bullmq';
 import { closeContext, createContext, createRedis } from './context';
 import { env } from './env';
 import { purgeTrash } from './library/trash';
+import { processAnalyze, type AnalyzeJob } from './people/analyze';
+import { clusterPeople } from './people/cluster';
 import { createSqsClient } from './storage/aws';
 import { processIngest } from './workers/ingest';
 import { runCatalogExport, runDatabaseBackup, runIntegrityCheck } from './workers/maintenance';
@@ -26,6 +28,18 @@ ingest.on('failed', (job, error) =>
   context.logger.error(
     { assetId: job?.data.assetId, attempts: job?.attemptsMade, err: error },
     'ingest failed',
+  ),
+);
+
+// Faces and text, with the local ML service (which limits its own threads).
+const analyze = new Worker<AnalyzeJob>(QUEUE.analyze, async (job) => processAnalyze(context, job.data), {
+  connection,
+  concurrency: context.env.ANALYZE_CONCURRENCY,
+});
+analyze.on('failed', (job, error) =>
+  context.logger.error(
+    { assetId: job?.data.assetId, attempts: job?.attemptsMade, err: error },
+    'analyze failed',
   ),
 );
 
@@ -56,6 +70,15 @@ const maintenance = new Worker(
         return runDatabaseBackup(context);
       case 'catalog-export':
         return runCatalogExport(context);
+      case 'people-cluster': {
+        const users = await context.db.user.findMany({
+          where: { status: { not: 'deleted' } },
+          select: { id: true },
+        });
+        const results = [];
+        for (const user of users) results.push(await clusterPeople(context, user.id));
+        return results;
+      }
       case 'trash-purge': {
         // Scheduled: everyone's Trash; "Delete now": that user's.
         const userId = (job.data as { userId?: string } | undefined)?.userId;
@@ -74,6 +97,12 @@ await schedule.upsertJobScheduler('db-backup-daily', { pattern: '0 0 20 * * *' }
 await schedule.upsertJobScheduler('catalog-daily', { pattern: '0 30 21 * * *' }, { name: 'catalog-export' });
 // 03:30 in India, after the catalogue: items 30 days in Trash are deleted for good.
 await schedule.upsertJobScheduler('trash-purge-daily', { pattern: '0 0 22 * * *' }, { name: 'trash-purge' });
+// 04:00 in India: faces found during the day are grouped into people.
+await schedule.upsertJobScheduler(
+  'people-cluster-daily',
+  { pattern: '0 30 22 * * *' },
+  { name: 'people-cluster' },
+);
 
 const events = config.SQS_S3_EVENTS_QUEUE_URL
   ? consumeS3Events({ ...context, jobs }, createSqsClient(config), stop.signal)
@@ -87,6 +116,7 @@ const shutdown = async () => {
   stop.abort();
   await Promise.allSettled([
     ingest.close(),
+    analyze.close(),
     transcode.close(),
     maintenance.close(),
     schedule.close(),

@@ -175,7 +175,7 @@ export async function runCatalogExport(ctx: MaintenanceContext): Promise<string[
   });
   const keys: string[] = [];
   for (const user of users) {
-    const { assets, folders } = await withUser(ctx.db, user.id, async (tx) => ({
+    const { assets, folders, named } = await withUser(ctx.db, user.id, async (tx) => ({
       assets: await tx.asset.findMany({
         where: { status: 'verified' },
         include: {
@@ -186,7 +186,23 @@ export async function runCatalogExport(ctx: MaintenanceContext): Promise<string[
         orderBy: { id: 'asc' },
       }),
       folders: await tx.folder.findMany({ select: { id: true, parentId: true, name: true } }),
+      named: await tx.$queryRaw<
+        { sha256: string; name: string; x: number; y: number; w: number; h: number }[]
+      >`
+        SELECT a.sha256, p.name, f.x, f.y, f.w, f.h
+        FROM faces f JOIN people p ON p.id = f.person_id JOIN assets a ON a.id = f.asset_id
+        WHERE p.name IS NOT NULL`,
     }));
+    // Named people per photo, with where their face is, so names can be put back after a rebuild.
+    const peopleBySha = new Map<string, { name: string; box: number[] }[]>();
+    for (const face of named)
+      peopleBySha.set(face.sha256, [
+        ...(peopleBySha.get(face.sha256) ?? []),
+        {
+          name: face.name,
+          box: [face.x, face.y, face.w, face.h].map((value) => Math.round(value * 1e4) / 1e4),
+        },
+      ]);
     const byId = new Map(folders.map((folder) => [folder.id, folder]));
     const pathOf = (folderId: string): string => {
       const names: string[] = [];
@@ -209,6 +225,7 @@ export async function runCatalogExport(ctx: MaintenanceContext): Promise<string[
         favoriteAt: asset.favoriteAt,
         deletedAt: asset.deletedAt,
         albums: asset.albumItems.map((item) => item.album.name),
+        people: peopleBySha.get(asset.sha256) ?? [],
         origins: asset.origins.map((origin) => ({
           source: origin.sourceId,
           path: origin.originalPath,

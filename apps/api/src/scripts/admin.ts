@@ -5,10 +5,11 @@ import qrcode from 'qrcode-terminal';
 import { emailSchema, passwordSchema } from '@memory-vault/shared';
 import { AuthService } from '../auth/service';
 import { closeContext, createContext, createRedis } from '../context';
-import { createDb } from '../db';
+import { createDb, Prisma } from '../db';
 import { env } from '../env';
 import { geocodeAllAssets, parsePlaces, readGeonames, savePlaces } from '../places/geonames';
 import { runCatalogExport, runDatabaseBackup, runIntegrityCheck } from '../workers/maintenance';
+import { clusterPeople } from '../people/cluster';
 import { createJobs } from '../workers/queues';
 import { rebuildIndex } from '../workers/rebuild';
 
@@ -306,6 +307,57 @@ program
       redis.disconnect();
       await owner.$disconnect();
     }
+  });
+
+program
+  .command('analyze-backfill')
+  .description('Queue faces and text for every photo not analysed yet, newest first')
+  .option('--dry-run', 'only count them')
+  .option('--limit <n>', 'queue at most this many', (value) => Number.parseInt(value, 10))
+  .action(async (options: { dryRun?: boolean; limit?: number }) => {
+    const config = env();
+    if (!config.DATABASE_MIGRATE_URL) throw new Error('DATABASE_MIGRATE_URL is needed (all users)');
+    const owner = createDb(config.DATABASE_MIGRATE_URL);
+    const redis = createRedis(config.REDIS_URL);
+    const jobs = createJobs(redis);
+    try {
+      const photos = await owner.$queryRaw<{ id: string; user_id: string }[]>`
+        SELECT a.id, a.user_id FROM assets a
+        WHERE a.kind IN ('photo', 'raw') AND a.status = 'verified' AND a.deleted_at IS NULL AND a.analyzed_at IS NULL
+          AND EXISTS (SELECT 1 FROM derivatives d WHERE d.asset_id = a.id AND d.variant = 'lg')
+        ORDER BY a.local_at DESC NULLS LAST, a.id DESC
+        ${options.limit ? Prisma.sql`LIMIT ${options.limit}` : Prisma.empty}`;
+      if (options.dryRun) {
+        console.log(`${photos.length.toLocaleString()} photos would be queued.`);
+        return;
+      }
+      for (const photo of photos) await jobs.analyze({ userId: photo.user_id, assetId: photo.id });
+      console.log(
+        `Queued ${photos.length.toLocaleString()} photos, newest first. Then run \`pnpm vault-admin people-cluster\` (it also runs nightly).`,
+      );
+    } finally {
+      await jobs.close();
+      redis.disconnect();
+      await owner.$disconnect();
+    }
+  });
+
+program
+  .command('people-cluster')
+  .description('Group faces into people now (it also runs nightly)')
+  .action(async () => {
+    await withContext(async (context) => {
+      const users = await context.db.user.findMany({
+        where: { status: { not: 'deleted' } },
+        select: { id: true },
+      });
+      for (const user of users) {
+        const summary = await clusterPeople(context, user.id);
+        console.log(
+          `${summary.faces.toLocaleString()} faces grouped: ${summary.people.toLocaleString()} unnamed people (${summary.created} new, ${summary.removed} gone), ${summary.merged} groups joined someone you named.`,
+        );
+      }
+    });
   });
 
 program.parseAsync().catch((error: unknown) => {

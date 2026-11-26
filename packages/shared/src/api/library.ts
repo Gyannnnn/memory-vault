@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AssetFace } from './people';
 import { mediaKinds, type MediaKind } from '../media-kinds';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
@@ -44,6 +45,12 @@ export const assetSearchQuery = z.object({
     .optional(),
   /** Only what is in this album. */
   album: z.uuid().optional(),
+  /** Comma-separated person ids: only photos with all of them. */
+  person: z
+    .string()
+    .transform((value) => value.split(',').filter(Boolean))
+    .pipe(z.array(z.uuid()).min(1).max(10))
+    .optional(),
   /** "1": only favourites. */
   favorite: z.literal('1').optional(),
   cursor: z.string().max(200).optional(),
@@ -64,6 +71,8 @@ export interface AssetSearchQuery {
   /** "west,south,east,north" */
   bbox?: string;
   album?: string;
+  /** Comma-separated person ids. */
+  person?: string;
   favorite?: '1';
   cursor?: string;
   limit?: number;
@@ -146,6 +155,10 @@ export interface AssetDetail extends AssetTile {
   origins: { sourceId: string; path: string; modifiedAt: string | null }[];
   folders: { folderId: string; path: string }[];
   albums: { id: string; name: string }[];
+  /** Faces found in it, with who they are when known. */
+  faces: AssetFace[];
+  /** Text read in it, if it looked like it had some. */
+  text: string | null;
   /** In Trash since, or null. */
   trashedAt: string | null;
   preview: { lg: string; md: string } | null;
@@ -195,6 +208,8 @@ export interface FacetsResponse {
   places: (PlaceSummary & { ids: number[]; count: number })[];
   sources: { id: string; count: number }[];
   kinds: { kind: MediaKind; count: number }[];
+  /** Named people, most photos first. */
+  people: { id: string; name: string; count: number }[];
 }
 
 export interface OnThisDayResponse {

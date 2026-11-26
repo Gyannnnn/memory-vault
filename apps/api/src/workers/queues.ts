@@ -1,5 +1,6 @@
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
+import type { AnalyzeJob } from '../people/analyze';
 
 export interface IngestJob {
   userId: string;
@@ -21,6 +22,8 @@ export interface Jobs {
   motion(job: TranscodeJob): Promise<void>;
   /** Deletes for good what is due in this user's Trash ("Delete now"); idempotent. */
   purge(userId: string): Promise<void>;
+  /** Faces and text in a photo, with the local ML service. */
+  analyze(job: AnalyzeJob): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -28,12 +31,14 @@ export const QUEUE = {
   ingest: 'ingest',
   transcode: 'transcode',
   maintenance: 'maintenance',
+  analyze: 'analyze',
 } as const;
 
 export function createJobs(connection: Redis): Jobs {
   const ingest = new Queue<IngestJob>(QUEUE.ingest, { connection });
   const transcode = new Queue<TranscodeJob>(QUEUE.transcode, { connection });
   const maintenance = new Queue(QUEUE.maintenance, { connection });
+  const analyze = new Queue<AnalyzeJob>(QUEUE.analyze, { connection });
   return {
     async ingest(job) {
       await ingest.add('ingest', job, {
@@ -77,8 +82,17 @@ export function createJobs(connection: Redis): Jobs {
         },
       );
     },
+    async analyze(job) {
+      await analyze.add('analyze', job, {
+        jobId: `analyze-${job.assetId}${job.force ? `-${Date.now()}` : ''}`,
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 60_000 },
+        removeOnComplete: 1000,
+        removeOnFail: false,
+      });
+    },
     async close() {
-      await Promise.all([ingest.close(), transcode.close(), maintenance.close()]);
+      await Promise.all([ingest.close(), transcode.close(), maintenance.close(), analyze.close()]);
     },
   };
 }
