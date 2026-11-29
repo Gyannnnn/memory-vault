@@ -292,7 +292,10 @@ export class BrowseService {
       const asset = await tx.asset.findUniqueOrThrow({ where: { id: assetId } });
       const place = asset.placeId ? await tx.place.findUnique({ where: { id: asset.placeId } }) : null;
       const origins = await tx.assetOrigin.findMany({ where: { assetId }, orderBy: { sourceId: 'asc' } });
-      const derivatives = await tx.derivative.findMany({ where: { assetId }, select: { variant: true } });
+      const derivatives = await tx.derivative.findMany({
+        where: { assetId },
+        select: { variant: true, width: true, height: true },
+      });
       const entries = await tx.fileEntry.findMany({
         where: { assetId, deletedAt: null },
         select: { folderId: true, name: true },
@@ -362,6 +365,9 @@ export class BrowseService {
           box: [face.x, face.y, face.w, face.h] as [number, number, number, number],
         })),
         text: asset.ocrText,
+        previewSize: (({ width, height }) => ({ width, height }))(
+          derivatives.find((item) => item.variant === 'md') ?? { width: 0, height: 0 },
+        ),
         preview:
           variants.has('lg') && variants.has('md')
             ? {

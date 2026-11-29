@@ -1,4 +1,6 @@
 import type {
+  PeopleList,
+  PersonSummary,
   AlbumList,
   AlbumSummary,
   AssetDetail,
@@ -68,6 +70,18 @@ export const libraryQueries = {
     queryOptions({
       queryKey: ['albums'],
       queryFn: () => api<AlbumList>('/albums'),
+      staleTime: MEDIA_STALE_MS,
+    }),
+  people: () =>
+    queryOptions({
+      queryKey: ['people'],
+      queryFn: () => api<PeopleList>('/people'),
+      staleTime: MEDIA_STALE_MS,
+    }),
+  person: (id: string) =>
+    queryOptions({
+      queryKey: ['people', id],
+      queryFn: () => api<PersonSummary>(`/people/${id}`),
       staleTime: MEDIA_STALE_MS,
     }),
   album: (id: string) =>

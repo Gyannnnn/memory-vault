@@ -159,6 +159,8 @@ export interface AssetDetail extends AssetTile {
   faces: AssetFace[];
   /** Text read in it, if it looked like it had some. */
   text: string | null;
+  /** Pixel size of the upright 1080 px preview (0 × 0 if there is none), for cropping faces from it. */
+  previewSize: { width: number; height: number };
   /** In Trash since, or null. */
   trashedAt: string | null;
   preview: { lg: string; md: string } | null;

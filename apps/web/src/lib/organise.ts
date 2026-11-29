@@ -1,4 +1,5 @@
 import type {
+  PersonSummary,
   AlbumSummary,
   AssetDetail,
   AssetPage,
@@ -143,5 +144,37 @@ export const trash = {
     });
     trashChanged(queryClient);
     return requested;
+  },
+};
+
+const peopleChanged = (queryClient: QueryClient) => {
+  for (const key of ['people', 'search', 'asset', 'facets'])
+    void queryClient.invalidateQueries({ queryKey: [key] });
+};
+
+export const people = {
+  async update(
+    queryClient: QueryClient,
+    id: string,
+    body: { name?: string | null; hidden?: boolean; coverFaceId?: string },
+  ) {
+    const person = await api<PersonSummary>(`/people/${id}`, { method: 'PATCH', body });
+    peopleChanged(queryClient);
+    return person;
+  },
+  async merge(queryClient: QueryClient, id: string, into: string) {
+    const person = await api<PersonSummary>(`/people/${id}/merge`, { method: 'POST', body: { into } });
+    queryClient.removeQueries({ queryKey: ['people', id] });
+    peopleChanged(queryClient);
+    return person;
+  },
+  /** "Not this person". */
+  async remove(queryClient: QueryClient, id: string, assetIds: string[]) {
+    const { removed } = await api<{ removed: number }>(`/people/${id}/remove`, {
+      method: 'POST',
+      body: { assetIds },
+    });
+    peopleChanged(queryClient);
+    return removed;
   },
 };

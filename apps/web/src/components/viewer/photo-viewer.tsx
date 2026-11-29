@@ -372,11 +372,11 @@ export function PhotoViewer({ items, currentId, onShow, onClose, onNearEdge }: P
           className="fixed inset-0 z-50 flex flex-col bg-background text-ink outline-none md:flex-row"
         >
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-            <header className="flex h-14 shrink-0 items-center gap-2 px-2 sm:px-3">
+            <header className="flex h-14 shrink-0 items-center gap-0.5 px-1 sm:gap-2 sm:px-3">
               <ToolbarButton label="Close (Esc)" onClick={onClose}>
                 <X />
               </ToolbarButton>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 px-1">
                 <DialogPrimitive.Title className="truncate text-sm font-medium">
                   {title}
                 </DialogPrimitive.Title>
@@ -435,7 +435,8 @@ export function PhotoViewer({ items, currentId, onShow, onClose, onNearEdge }: P
               {detail.data && (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="ghost" size="icon-lg" asChild>
+                    {/* Phones get the original from Details ("Open the original"), leaving room for the date. */}
+                    <Button variant="ghost" size="icon-lg" asChild className="max-sm:hidden">
                       {/* Through the API, so the download is in the activity log. */}
                       <a
                         href={`/api/v1/assets/${detail.data.id}/original`}

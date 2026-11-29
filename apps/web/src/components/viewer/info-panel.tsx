@@ -2,10 +2,21 @@
 
 import type { AssetDetail } from '@memory-vault/shared';
 import { formatBytes } from '@memory-vault/shared';
-import { Camera, CalendarClock, ExternalLink, FileImage, FolderOpen, MapPin, X } from 'lucide-react';
+import {
+  Camera,
+  CalendarClock,
+  ExternalLink,
+  FileImage,
+  FolderOpen,
+  MapPin,
+  ScanText,
+  Users,
+  X,
+} from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { FaceThumb } from '@/components/people/face-thumb';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatWallTime } from '@/lib/format';
@@ -66,6 +77,40 @@ function Section({ icon, title, children }: { icon: ReactNode; title: string; ch
   );
 }
 
+/** Who is in the photo, each a link to everyone's photos of them. */
+function People({ detail }: { detail: AssetDetail }) {
+  const seen = new Set<string>();
+  const people = detail.faces.filter((face) => {
+    if (!face.personId || seen.has(face.personId)) return false;
+    seen.add(face.personId);
+    return true;
+  });
+  if (people.length === 0) return null;
+  const { width, height } = detail.previewSize;
+  return (
+    <Section icon={<Users className="size-4" />} title="People">
+      <ul className="flex flex-wrap gap-2">
+        {people.map((face) => (
+          <li key={face.faceId}>
+            <Link
+              href={`/people/${face.personId}`}
+              className="inline-flex min-h-9 items-center gap-2 rounded-full border py-1 pr-3 pl-1 text-xs transition-colors hover:bg-ink/[0.04] focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              <FaceThumb
+                crop={
+                  detail.preview && width ? { src: detail.preview.md, width, height, box: face.box } : null
+                }
+                className="size-7"
+              />
+              <span className={face.name ? 'font-medium' : 'text-ink-muted'}>{face.name ?? 'Unnamed'}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 export function InfoPanel({
   detail,
   loading,
@@ -110,6 +155,8 @@ export function InfoPanel({
                 .join(' · ')}
             </p>
           </Section>
+
+          <People detail={detail} />
 
           {detail.location && (
             <Section icon={<MapPin className="size-4" />} title="Place">
@@ -181,6 +228,17 @@ export function InfoPanel({
               <ExternalLink className="size-3.5" aria-hidden="true" />
             </a>
           </Section>
+
+          {detail.text && (
+            <Section icon={<ScanText className="size-4" />} title="Text in the photo">
+              <details className="group">
+                <summary className="cursor-pointer text-xs text-ink-muted marker:text-ink-subtle hover:text-ink">
+                  Text found in the photo
+                </summary>
+                <p className="mt-2 text-xs break-words whitespace-pre-line">{detail.text}</p>
+              </details>
+            </Section>
+          )}
 
           <Section icon={<FolderOpen className="size-4" />} title="Where it came from">
             <ul className="space-y-2">

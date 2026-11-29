@@ -3,7 +3,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Check, ChevronDown, Loader2, Search, SearchX, X } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { sectionsByMonth } from '@/components/media/sections';
 import { VirtualGallery } from '@/components/media/virtual-gallery';
 import { SelectionProvider } from '@/components/selection/selection';
@@ -11,6 +11,7 @@ import { SelectionBar } from '@/components/selection/selection-bar';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
@@ -31,9 +32,11 @@ interface Filters {
   place?: string;
   camera?: string;
   source?: string;
+  /** Comma-separated person ids: photos with all of them. */
+  person?: string;
 }
 
-const FILTER_KEYS = ['q', 'kind', 'from', 'to', 'place', 'camera', 'source'] as const;
+const FILTER_KEYS = ['q', 'kind', 'from', 'to', 'place', 'camera', 'source', 'person'] as const;
 const KINDS = [
   { value: undefined, label: 'All' },
   { value: 'photo,raw', label: 'Photos' },
@@ -63,22 +66,13 @@ function writeFilters(filters: Filters) {
     window.history.replaceState(null, '', next);
 }
 
-function Chip({
-  active,
-  onClick,
-  children,
-  className,
-}: {
-  active?: boolean;
-  onClick?: () => void;
-  children: ReactNode;
-  className?: string;
-}) {
+/** A filter chip. Passes everything else through, so it can be a menu's trigger. */
+function Chip({ active, children, className, ...props }: ComponentProps<'button'> & { active?: boolean }) {
   return (
     <button
       type="button"
-      onClick={onClick}
-      aria-pressed={active}
+      aria-pressed={props['aria-haspopup'] ? undefined : active}
+      {...props}
       className={cn(
         'inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm whitespace-nowrap transition-colors duration-(--duration-fast)',
         active
@@ -140,6 +134,62 @@ function FilterMenu({
   );
 }
 
+/** People to find together: choosing several finds the photos they are all in. */
+function PeopleMenu({
+  value,
+  people,
+  onChange,
+}: {
+  value: string | undefined;
+  people: { id: string; name: string; count: number }[];
+  onChange: (value: string | undefined) => void;
+}) {
+  const chosen = value ? value.split(',') : [];
+  if (people.length === 0) return null;
+  const names = chosen.map((id) => people.find((person) => person.id === id)?.name ?? 'Someone');
+  const label =
+    names.length === 0 ? 'People' : names.length === 1 ? names[0]! : `${names[0]} + ${names.length - 1}`;
+  const toggle = (id: string) => {
+    const next = chosen.includes(id) ? chosen.filter((item) => item !== id) : [...chosen, id].slice(0, 10);
+    onChange(next.length ? next.join(',') : undefined);
+  };
+  return (
+    <span className="inline-flex items-center">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Chip active={chosen.length > 0} className={chosen.length ? 'rounded-r-none pr-2.5' : undefined}>
+            {label}
+            <ChevronDown className="size-3.5 opacity-70" aria-hidden="true" />
+          </Chip>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto">
+          {people.map((person) => (
+            <DropdownMenuCheckboxItem
+              key={person.id}
+              checked={chosen.includes(person.id)}
+              onSelect={(event) => event.preventDefault()}
+              onCheckedChange={() => toggle(person.id)}
+            >
+              <span className="min-w-0 flex-1 truncate">{person.name}</span>
+              <span className="text-xs text-ink-subtle tabular-nums">{person.count.toLocaleString()}</span>
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {chosen.length > 0 && (
+        <button
+          type="button"
+          onClick={() => onChange(undefined)}
+          aria-label="Remove the people filter"
+          className="inline-flex h-9 items-center rounded-r-full border border-l-0 border-primary bg-primary pr-2.5 pl-1.5 text-on-primary hover:opacity-90"
+        >
+          <X className="size-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </span>
+  );
+}
+
 export function SearchView() {
   const mounted = useMounted();
   const params = useSearchParams();
@@ -179,6 +229,7 @@ export function SearchView() {
       place: filters.place,
       camera: filters.camera,
       source: filters.source,
+      person: filters.person,
       limit: 120,
     }),
     enabled: active,
@@ -225,6 +276,7 @@ export function SearchView() {
       place: undefined,
       camera: undefined,
       source: undefined,
+      person: undefined,
     });
     inputRef.current?.focus();
   };
@@ -250,7 +302,7 @@ export function SearchView() {
             spellCheck={false}
             value={text}
             onChange={(event) => setText(event.target.value)}
-            placeholder="Places, years, folders, file names, cameras…"
+            placeholder="People, places, years, folders, file names…"
             className="h-12 w-full rounded-full border border-border-strong bg-surface pr-12 pl-12 text-base outline-none placeholder:text-ink-subtle focus-visible:border-focus focus-visible:ring-2 focus-visible:ring-focus/30 [&::-webkit-search-cancel-button]:hidden"
           />
           {text && (
@@ -308,6 +360,11 @@ export function SearchView() {
             options={options.sources}
             onSelect={(value) => update({ source: value })}
             onClear={() => update({ source: undefined })}
+          />
+          <PeopleMenu
+            value={filters.person}
+            people={facets.data?.people ?? []}
+            onChange={(person) => update({ person })}
           />
           {active && (
             <Button variant="ghost" size="sm" onClick={clearAll} className="h-9">
@@ -422,8 +479,8 @@ function Suggestions({
   return (
     <div className="max-w-3xl space-y-6 py-4">
       <p className="text-sm text-ink-muted">
-        Search finds file names, the folders files came from, places, and cameras. Start typing, or try one of
-        these.
+        Search finds people you’ve named, places, file names, the folders files came from, and cameras. Start
+        typing, or try one of these.
       </p>
       {groups.map((group) => (
         <section key={group.title} aria-label={group.title}>
