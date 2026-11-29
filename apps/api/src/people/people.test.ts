@@ -192,10 +192,16 @@ describe('people', () => {
     ]);
   });
 
-  it('keeps text read in a photo with it', async () => {
+  it('keeps text read in a photo with it, and finds the photo by that text', async () => {
     const detail = (await as(alice).get(`/v1/assets/${ids.receipt}`)).body as AssetDetail;
     expect(detail.text).toBe('GST INVOICE\nTotal 1250');
     expect(detail.faces).toEqual([]);
+    for (const q of ['invoice', 'INVO', '1250', 'gst total']) {
+      const found = (await as(alice).get(`/v1/assets?q=${encodeURIComponent(q)}`)).body as AssetPage;
+      expect(assetIdsOf(found), q).toEqual([ids.receipt]);
+    }
+    // Bob's search never reaches Alice's receipt.
+    expect(((await as(bob).get('/v1/assets?q=invoice')).body as AssetPage).items).toEqual([]);
   });
 
   it('"Not this person" sticks, even after regrouping', async () => {

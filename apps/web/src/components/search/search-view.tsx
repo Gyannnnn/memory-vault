@@ -302,7 +302,7 @@ export function SearchView() {
             spellCheck={false}
             value={text}
             onChange={(event) => setText(event.target.value)}
-            placeholder="People, places, years, folders, file names…"
+            placeholder="People, places, text in photos, file names…"
             className="h-12 w-full rounded-full border border-border-strong bg-surface pr-12 pl-12 text-base outline-none placeholder:text-ink-subtle focus-visible:border-focus focus-visible:ring-2 focus-visible:ring-focus/30 [&::-webkit-search-cancel-button]:hidden"
           />
           {text && (
@@ -479,8 +479,8 @@ function Suggestions({
   return (
     <div className="max-w-3xl space-y-6 py-4">
       <p className="text-sm text-ink-muted">
-        Search finds people you’ve named, places, file names, the folders files came from, and cameras. Start
-        typing, or try one of these.
+        Search finds people you’ve named, places, text in your photos, file names, the folders files came
+        from, and cameras. Start typing, or try one of these.
       </p>
       {groups.map((group) => (
         <section key={group.title} aria-label={group.title}>
