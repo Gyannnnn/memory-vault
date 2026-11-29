@@ -61,10 +61,11 @@ describe('detectTrips', () => {
     const run = (day: string, where: { lat: number; lon: number }, count: number) =>
       Array.from({ length: count }, (_, index) => moment(at(day, 8 + index), where));
     const moments = byTime([
-      ...run('2025-12-06', KORAPUT, 5),
-      ...run('2025-12-08', KORAPUT, 5), // 2 days later (> 36 h): a second trip
-      moment(at('2025-12-08', 20), BURLA),
-      ...run('2025-12-09', KORAPUT, 5), // after a photo at home: a third
+      ...run('2025-11-20', KORAPUT, 3),
+      ...run('2025-11-25', KORAPUT, 2), // quiet days in between, but no photo at home: same trip
+      ...run('2025-12-06', KORAPUT, 5), // 11 days later (over a week): a second trip
+      moment(at('2025-12-06', 20), BURLA),
+      ...run('2025-12-07', KORAPUT, 5), // after a photo at home: a third
       ...run('2026-01-10', PURI, 4), // only 4: not a trip
       moment(at('2026-02-01'), PURI), // 1 located + 4 unlocated: not a trip
       ...Array.from({ length: 4 }, (_, index) => moment(at('2026-02-01', 12 + index), null)),
@@ -72,9 +73,9 @@ describe('detectTrips', () => {
     ]);
     const trips = detectTrips(moments, BURLA);
     expect(trips.map((trip) => [trip.start.toISOString().slice(0, 10), trip.assetIds.length])).toEqual([
+      ['2025-11-20', 5],
       ['2025-12-06', 5],
-      ['2025-12-08', 5],
-      ['2025-12-09', 5],
+      ['2025-12-07', 5],
     ]);
   });
 

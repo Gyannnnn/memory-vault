@@ -5,8 +5,12 @@ import { MEDIA, visible } from '../library/browse';
 
 /** Photos further than this from home are "away". */
 export const AWAY_KM = 100;
-/** A longer gap between two photos away ends the trip. */
-export const MAX_GAP_HOURS = 36;
+/**
+ * A photo at home ends a trip at once; without one, a week with no photo away ends it too
+ * (you may have come home and taken none). Shorter limits cut long stays into pieces: in the
+ * owner's library, two months away in 2025 with quiet days became ten "trips" at 36 hours.
+ */
+export const MAX_GAP_HOURS = 7 * 24;
 /** A trip needs this many photos and videos in all… */
 export const MIN_ITEMS = 5;
 /** …of which at least this many have a location (one stray photo isn't a trip). */
@@ -44,12 +48,16 @@ const located = (moment: Moment): moment is Moment & { lat: number; lon: number 
 
 /**
  * Trips in a library, oldest first. A trip is a run of located photos all more than
- * AWAY_KM from home with no gap over MAX_GAP_HOURS (a photo at home ends it), plus the
+ * AWAY_KM from home, ended by a photo at home or a gap over MAX_GAP_HOURS, plus the
  * unlocated photos taken during it on a camera the trip's located photos came from (the
  * same phone with location off, not a forwarded WhatsApp image). `moments` must be in
  * time order.
  */
-export function detectTrips(moments: Moment[], home: { lat: number; lon: number }): DetectedTrip[] {
+export function detectTrips(
+  moments: Moment[],
+  home: { lat: number; lon: number },
+  { maxGapHours = MAX_GAP_HOURS }: { maxGapHours?: number } = {},
+): DetectedTrip[] {
   const runs: Moment[][] = [];
   let run: Moment[] = [];
   const close = () => {
@@ -63,7 +71,7 @@ export function detectTrips(moments: Moment[], home: { lat: number; lon: number 
       continue;
     }
     const last = run.at(-1);
-    if (last && moment.at.getTime() - last.at.getTime() > MAX_GAP_HOURS * 3_600_000) close();
+    if (last && moment.at.getTime() - last.at.getTime() > maxGapHours * 3_600_000) close();
     run.push(moment);
   }
   close();

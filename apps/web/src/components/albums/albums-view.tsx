@@ -198,8 +198,8 @@ function Trips({ list }: { list: AlbumList }) {
         </ul>
       ) : (
         <p className="mt-3 max-w-md text-sm text-ink-muted">
-          No trips yet. Photos taken more than 100 km from home, a few days at a time, become a trip here on
-          their own.
+          No trips yet. Time spent more than 100 km from home becomes a trip here on its own, until a photo at
+          home or a week without photos.
         </p>
       )}
       <HomeDialog

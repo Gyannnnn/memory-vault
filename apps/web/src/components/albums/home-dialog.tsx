@@ -51,7 +51,8 @@ export function HomeDialog({
         <div className="shrink-0 border-b px-5 pt-5 pb-4 pr-12">
           <DialogTitle className="text-base">Where’s home?</DialogTitle>
           <DialogDescription className="mt-1 text-sm text-ink-muted">
-            Photos taken more than 100 km from home, a few days at a time, become trips.
+            Time spent more than 100 km from home becomes a trip, until a photo at home or a week without
+            photos.
           </DialogDescription>
           <div className="relative mt-4">
             <Search
