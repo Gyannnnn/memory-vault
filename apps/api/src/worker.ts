@@ -4,6 +4,7 @@ import { env } from './env';
 import { purgeTrash } from './library/trash';
 import { processAnalyze, type AnalyzeJob } from './people/analyze';
 import { clusterPeople } from './people/cluster';
+import { refreshTrips } from './trips/trips';
 import { createSqsClient } from './storage/aws';
 import { processIngest } from './workers/ingest';
 import { runCatalogExport, runDatabaseBackup, runIntegrityCheck } from './workers/maintenance';
@@ -79,6 +80,15 @@ const maintenance = new Worker(
         for (const user of users) results.push(await clusterPeople(context, user.id));
         return results;
       }
+      case 'trips': {
+        const users = await context.db.user.findMany({
+          where: { status: { not: 'deleted' } },
+          select: { id: true },
+        });
+        const results = [];
+        for (const user of users) results.push(await refreshTrips(context, user.id));
+        return results;
+      }
       case 'trash-purge': {
         // Scheduled: everyone's Trash; "Delete now": that user's.
         const userId = (job.data as { userId?: string } | undefined)?.userId;
@@ -103,6 +113,8 @@ await schedule.upsertJobScheduler(
   { pattern: '0 30 22 * * *' },
   { name: 'people-cluster' },
 );
+// 04:15 in India: trips are found again from the day's photos.
+await schedule.upsertJobScheduler('trips-daily', { pattern: '0 45 22 * * *' }, { name: 'trips' });
 
 const events = config.SQS_S3_EVENTS_QUEUE_URL
   ? consumeS3Events({ ...context, jobs }, createSqsClient(config), stop.signal)

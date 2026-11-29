@@ -18,6 +18,7 @@ import {
   recordOriginsRequest,
   timelineMonthParam,
   trashPageQuery,
+  setTripHomeRequest,
   trashRequest,
   verifyAssetsRequest,
 } from '@memory-vault/shared';
@@ -27,6 +28,7 @@ import { withUser } from '../db';
 import { authOf, requestMeta } from '../http/auth-middleware';
 import { notFound, parse } from '../http/errors';
 import { UploadService } from '../uploads/service';
+import { setHome } from '../trips/trips';
 import { AlbumService } from './albums';
 import { PeopleService } from '../people/people';
 import { BrowseService } from './browse';
@@ -153,6 +155,13 @@ export function libraryRoutes(ctx: AppContext): Router {
     response.json(
       await albums.addItems(authOf(request).userId, parse(z.uuid(), request.params.id), assetIds),
     );
+  });
+
+  // Home for trips; trips are found again from it before this answers.
+  router.put('/trips/home', async (request, response) => {
+    const { placeId } = parse(setTripHomeRequest, request.body);
+    await setHome(ctx, authOf(request).userId, placeId);
+    response.json(await albums.list(authOf(request).userId));
   });
 
   router.post('/albums/:id/items/remove', async (request, response) => {

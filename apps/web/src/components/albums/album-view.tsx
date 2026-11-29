@@ -44,6 +44,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PhotoViewer } from '@/components/viewer/photo-viewer';
 import { usePhotoParam } from '@/components/viewer/use-photo-param';
 import { errorMessage } from '@/lib/api';
+import { formatWallRange } from '@/lib/format';
 import { libraryQueries } from '@/lib/library';
 import { albums, setFavorite } from '@/lib/organise';
 import { useMounted } from '@/lib/use-mounted';
@@ -97,6 +98,9 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
 
   const name = albumId ? album.data?.name : 'Favourites';
   const missing = albumId !== null && album.isError;
+  // A trip's photos are found automatically: it can be renamed, shared or deleted, not edited.
+  const trip = album.data?.kind === 'trip' ? album.data.trip : null;
+  const noun = trip ? 'trip' : 'album';
 
   const removeFromHere = async (ids: string[], clear: () => void) => {
     try {
@@ -118,10 +122,12 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
     setBusy(true);
     try {
       await albums.remove(queryClient, albumId);
-      toast.success(`Deleted the album “${name}”`, { description: 'Its photos are still in your library.' });
+      toast.success(`Deleted the ${noun} “${name}”`, {
+        description: 'Its photos are still in your library.',
+      });
       router.push('/albums');
     } catch (error) {
-      toast.error('The album wasn’t deleted', { description: errorMessage(error) });
+      toast.error(`The ${noun} wasn’t deleted`, { description: errorMessage(error) });
       setBusy(false);
     }
   };
@@ -146,7 +152,13 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
       <PageHeader
         title={name ?? ' '}
         trail={<AlbumsTrail />}
-        description={total === undefined ? undefined : items(total)}
+        description={
+          total === undefined
+            ? undefined
+            : trip
+              ? `${formatWallRange(trip.start, trip.end)} · ${items(total)}`
+              : items(total)
+        }
         actions={
           albumId && (
             <>
@@ -179,7 +191,7 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
                     <Pencil aria-hidden="true" /> Rename
                   </DropdownMenuItem>
                   <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
-                    <Trash2 aria-hidden="true" /> Delete album
+                    <Trash2 aria-hidden="true" /> Delete {noun}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -208,11 +220,13 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
           </div>
         ) : tiles.length === 0 ? (
           <div className="py-24 text-center">
-            <p className="text-lg font-medium">{albumId ? 'This album is empty' : 'No favourites yet'}</p>
+            <p className="text-lg font-medium">{albumId ? `This ${noun} is empty` : 'No favourites yet'}</p>
             <p className="mx-auto mt-1.5 max-w-sm text-sm text-ink-muted">
-              {albumId
-                ? 'Select photos in Photos, Search or Folders, then choose Add to album.'
-                : 'Tap the heart on a photo, or select some and choose Add to Favourites.'}
+              {trip
+                ? 'Its photos may be in Trash.'
+                : albumId
+                  ? 'Select photos in Photos, Search or Folders, then choose Add to album.'
+                  : 'Tap the heart on a photo, or select some and choose Add to Favourites.'}
             </p>
           </div>
         ) : (
@@ -239,12 +253,14 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
                       <ImageUp />
                     </BarAction>
                   )}
-                  <BarAction
-                    label={albumId ? 'Remove from album' : 'Remove from Favourites'}
-                    onClick={() => void removeFromHere([...selection.selected], selection.clear)}
-                  >
-                    <ImageMinus />
-                  </BarAction>
+                  {!trip && (
+                    <BarAction
+                      label={albumId ? 'Remove from album' : 'Remove from Favourites'}
+                      onClick={() => void removeFromHere([...selection.selected], selection.clear)}
+                    >
+                      <ImageMinus />
+                    </BarAction>
+                  )}
                 </>
               )}
             />
@@ -270,7 +286,7 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
       <AlbumNameDialog
         open={renaming}
         onOpenChange={setRenaming}
-        title="Rename album"
+        title={`Rename ${noun}`}
         initial={name ?? ''}
         submitLabel="Save"
         onSubmit={async (next) => {
@@ -282,9 +298,12 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete the album “{name}”?</AlertDialogTitle>
+            <AlertDialogTitle>
+              Delete the {noun} “{name}”?
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Only the album goes. Its {total === undefined ? '' : `${items(total)} `}stay in your library.
+              Only the {noun} goes. Its {total === undefined ? '' : `${items(total)} `}stay in your library
+              {trip ? ', and this trip won’t be made again.' : '.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -298,7 +317,7 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
               }}
             >
               {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
-              Delete album
+              Delete {noun}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

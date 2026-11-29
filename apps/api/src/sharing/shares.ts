@@ -188,7 +188,11 @@ export class ShareService {
         AND EXISTS (SELECT 1 FROM derivatives d WHERE d.asset_id = a.id AND d.variant = 'sm')
       ORDER BY a.local_at DESC LIMIT 1`;
     if (kind === 'album') {
-      const album = await tx.album.findFirst({ where: { id: targetId, userId }, select: { name: true } });
+      // A trip you deleted is kept (empty) so it isn't found again; its links show nothing.
+      const album = await tx.album.findFirst({
+        where: { id: targetId, userId, dismissedAt: null },
+        select: { name: true },
+      });
       return album ? { title: album.name, cover: await coverOf(cover?.sha256) } : null;
     }
     const folder = await tx.folder.findFirst({

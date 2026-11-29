@@ -1,31 +1,35 @@
 'use client';
 
 /* eslint-disable @next/next/no-img-element -- presigned S3 WebP derivatives */
-import type { MediaUrls } from '@memory-vault/shared';
+import type { AlbumList, MediaUrls } from '@memory-vault/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookImage, Heart, Plus } from 'lucide-react';
+import { BookImage, Heart, Plane, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { errorMessage } from '@/lib/api';
+import { formatWallDays } from '@/lib/format';
 import { libraryQueries } from '@/lib/library';
-import { albums } from '@/lib/organise';
+import { albums, trips } from '@/lib/organise';
 import { AlbumNameDialog } from './album-name-dialog';
+import { HomeDialog } from './home-dialog';
 
 const items = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'item' : 'items'}`;
 
 function AlbumCard({
   href,
   name,
-  count,
+  detail,
   cover,
   empty: Empty,
 }: {
   href: string;
   name: string;
-  count: number;
+  detail: string;
   cover: MediaUrls | null;
   empty: typeof BookImage;
 }) {
@@ -47,8 +51,8 @@ function AlbumCard({
             <Empty className="size-7 text-ink-subtle" strokeWidth={1.6} aria-hidden="true" />
           )}
         </span>
-        <span className="mt-2 block truncate text-sm font-medium">{name}</span>
-        <span className="block text-xs text-ink-muted tabular-nums">{items(count)}</span>
+        <span className="mt-2 line-clamp-2 text-sm font-medium break-words">{name}</span>
+        <span className="block truncate text-xs text-ink-muted tabular-nums">{detail}</span>
       </Link>
     </li>
   );
@@ -105,7 +109,7 @@ export function AlbumsView() {
               <AlbumCard
                 href="/albums/favorites"
                 name="Favourites"
-                count={list.data.favorites.count}
+                detail={items(list.data.favorites.count)}
                 cover={list.data.favorites.cover}
                 empty={Heart}
               />
@@ -114,7 +118,7 @@ export function AlbumsView() {
                   key={album.id}
                   href={`/albums/${album.id}`}
                   name={album.name}
-                  count={album.count}
+                  detail={items(album.count)}
                   cover={album.cover}
                   empty={BookImage}
                 />
@@ -125,6 +129,7 @@ export function AlbumsView() {
                 Select photos in Photos, Search or Folders, then choose Add to album.
               </p>
             )}
+            <Trips list={list.data} />
           </>
         )}
       </div>
@@ -141,5 +146,79 @@ export function AlbumsView() {
         }}
       />
     </>
+  );
+}
+
+/** Trips found in the library, and where home is. */
+function Trips({ list }: { list: AlbumList }) {
+  const queryClient = useQueryClient();
+  const [choosing, setChoosing] = useState(false);
+  if (!list.home) return null;
+  const home = list.home;
+  return (
+    <section aria-labelledby="trips" className="mt-12 border-t pt-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="trips" className="text-base font-medium">
+          Trips
+          {list.trips.length > 0 && (
+            <span className="font-normal text-ink-muted tabular-nums">
+              {' '}
+              · {list.trips.length.toLocaleString()}
+            </span>
+          )}
+        </h2>
+        <p className="text-sm text-ink-muted">
+          Home: <span className="text-ink">{home.place.name}</span>
+          <span aria-hidden="true"> · </span>
+          <button
+            type="button"
+            onClick={() => setChoosing(true)}
+            className="-my-2 min-h-11 rounded-sm font-medium text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus sm:min-h-0"
+          >
+            Change<span className="sr-only"> home</span>
+          </button>
+        </p>
+      </div>
+      {list.trips.length > 0 ? (
+        <ul className="mt-5 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+          {list.trips.map((trip) => (
+            <AlbumCard
+              key={trip.id}
+              href={`/albums/${trip.id}`}
+              name={trip.name}
+              detail={
+                trip.trip
+                  ? `${formatWallDays(trip.trip.start, trip.trip.end)} · ${items(trip.count)}`
+                  : items(trip.count)
+              }
+              cover={trip.cover}
+              empty={Plane}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 max-w-md text-sm text-ink-muted">
+          No trips yet. Photos taken more than 100 km from home, a few days at a time, become a trip here on
+          their own.
+        </p>
+      )}
+      <HomeDialog
+        home={home}
+        open={choosing}
+        onOpenChange={setChoosing}
+        onPick={async (placeId) => {
+          try {
+            const next = await trips.setHome(queryClient, placeId);
+            toast.success(`Home is ${next.home?.place.name ?? 'set'}`, {
+              description: `${next.trips.length.toLocaleString()} ${next.trips.length === 1 ? 'trip' : 'trips'} from there.`,
+            });
+            setChoosing(false);
+          } catch (error) {
+            toast.error('Home wasn’t changed', { description: errorMessage(error) });
+            throw error;
+          }
+        }}
+      />
+    </section>
   );
 }

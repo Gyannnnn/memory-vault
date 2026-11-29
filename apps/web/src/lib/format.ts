@@ -55,6 +55,24 @@ export function formatDay(day: string): string {
   return (date.getUTCFullYear() === new Date().getFullYear() ? dayFormat : dayYearFormat).format(date);
 }
 
+const rangeFormat = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+/** Two wall-clock times → "27 Feb – 1 Mar 2026" (what they share is said once). */
+export const formatWallRange = (start: string, end: string) =>
+  rangeFormat.formatRange(wall(start), wall(end));
+const dayRangeFormat = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+});
+/** The same without the year → "27 Feb – 1 Mar", for when the year is said nearby. */
+export const formatWallDays = (start: string, end: string) =>
+  dayRangeFormat.formatRange(wall(start), wall(end));
+
 /** Wall-clock capture time → "4 Aug 2026, 14:32" */
 export const formatWallTime = (localAt: string) => wallFormat.format(wall(localAt));
 

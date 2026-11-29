@@ -10,6 +10,7 @@ import { env } from '../env';
 import { geocodeAllAssets, parsePlaces, readGeonames, savePlaces } from '../places/geonames';
 import { runCatalogExport, runDatabaseBackup, runIntegrityCheck } from '../workers/maintenance';
 import { clusterPeople } from '../people/cluster';
+import { refreshTrips } from '../trips/trips';
 import { createJobs } from '../workers/queues';
 import { rebuildIndex } from '../workers/rebuild';
 
@@ -355,6 +356,26 @@ program
         const summary = await clusterPeople(context, user.id);
         console.log(
           `${summary.faces.toLocaleString()} faces grouped: ${summary.people.toLocaleString()} unnamed people (${summary.created} new, ${summary.removed} gone), ${summary.merged} groups joined someone you named.`,
+        );
+      }
+    });
+  });
+
+program
+  .command('trips')
+  .description('Find trips now and update their albums (it also runs nightly)')
+  .action(async () => {
+    await withContext(async (context) => {
+      const users = await context.db.user.findMany({
+        where: { status: { not: 'deleted' } },
+        select: { id: true },
+      });
+      for (const user of users) {
+        const summary = await refreshTrips(context, user.id);
+        console.log(
+          summary.home
+            ? `Home: ${summary.home}. ${summary.trips.toLocaleString()} trips (${summary.created} new, ${summary.updated} updated, ${summary.removed} gone, ${summary.keptAsAlbums} kept as albums).`
+            : 'No photos with a place yet, so no trips.',
         );
       }
     });

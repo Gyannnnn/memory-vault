@@ -38,20 +38,21 @@ model User {
   sessions      Session[]
   auditEvents   AuditEvent[]
 
-  assets         Asset[]
-  derivatives    Derivative[]
-  folders        Folder[]
-  fileEntries    FileEntry[]
-  assetOrigins   AssetOrigin[]
-  uploadSessions UploadSession[]
-  usageSnapshots UsageSnapshot[]
-  albums         Album[]
-  albumItems     AlbumItem[]
-  deletedContent DeletedContent[]
-  shareLinks     ShareLink[]
+  assets              Asset[]
+  derivatives         Derivative[]
+  folders             Folder[]
+  fileEntries         FileEntry[]
+  assetOrigins        AssetOrigin[]
+  uploadSessions      UploadSession[]
+  usageSnapshots      UsageSnapshot[]
+  albums              Album[]
+  albumItems          AlbumItem[]
+  deletedContent      DeletedContent[]
+  shareLinks          ShareLink[]
   duplicateDismissals DuplicateDismissal[]
   people              Person[]
   faces               Face[]
+  settings            UserSettings?
   faceRejections      FaceRejection[]
 
   @@map("users")
@@ -171,68 +172,68 @@ enum AssetStatus {
 }
 
 model Asset {
-  id                   String      @id @db.Uuid
-  userId               String      @map("user_id") @db.Uuid
+  id                   String                   @id @db.Uuid
+  userId               String                   @map("user_id") @db.Uuid
   sha256               String
-  sizeBytes            BigInt      @map("size_bytes")
-  mimeType             String      @map("mime_type")
+  sizeBytes            BigInt                   @map("size_bytes")
+  mimeType             String                   @map("mime_type")
   kind                 MediaKind
   extension            String
-  originalName         String      @map("original_name")
-  originalModifiedAt   DateTime?   @map("original_modified_at") @db.Timestamptz(3)
-  s3Key                String      @map("s3_key")
-  s3VersionId          String?     @map("s3_version_id")
-  s3ChecksumSha256     String?     @map("s3_checksum_sha256")
-  storageClass         String      @default("INTELLIGENT_TIERING") @map("storage_class")
-  status               AssetStatus @default(uploading)
-  verifiedAt           DateTime?   @map("verified_at") @db.Timestamptz(3)
-  lastSeenInS3At       DateTime?   @map("last_seen_in_s3_at") @db.Timestamptz(3)
-  takenAt              DateTime?   @map("taken_at") @db.Timestamptz(3)
-  takenAtOffsetMinutes Int?        @map("taken_at_offset_minutes")
-  gpsLatitude          Float?      @map("gps_latitude")
-  gpsLongitude         Float?      @map("gps_longitude")
-  gpsAltitude          Float?      @map("gps_altitude")
-  cameraMake           String?     @map("camera_make")
-  cameraModel          String?     @map("camera_model")
-  lensModel            String?     @map("lens_model")
+  originalName         String                   @map("original_name")
+  originalModifiedAt   DateTime?                @map("original_modified_at") @db.Timestamptz(3)
+  s3Key                String                   @map("s3_key")
+  s3VersionId          String?                  @map("s3_version_id")
+  s3ChecksumSha256     String?                  @map("s3_checksum_sha256")
+  storageClass         String                   @default("INTELLIGENT_TIERING") @map("storage_class")
+  status               AssetStatus              @default(uploading)
+  verifiedAt           DateTime?                @map("verified_at") @db.Timestamptz(3)
+  lastSeenInS3At       DateTime?                @map("last_seen_in_s3_at") @db.Timestamptz(3)
+  takenAt              DateTime?                @map("taken_at") @db.Timestamptz(3)
+  takenAtOffsetMinutes Int?                     @map("taken_at_offset_minutes")
+  gpsLatitude          Float?                   @map("gps_latitude")
+  gpsLongitude         Float?                   @map("gps_longitude")
+  gpsAltitude          Float?                   @map("gps_altitude")
+  cameraMake           String?                  @map("camera_make")
+  cameraModel          String?                  @map("camera_model")
+  lensModel            String?                  @map("lens_model")
   width                Int?
   height               Int?
-  durationMs           Int?        @map("duration_ms")
-  isMotionPhoto        Boolean     @default(false) @map("is_motion_photo")
+  durationMs           Int?                     @map("duration_ms")
+  isMotionPhoto        Boolean                  @default(false) @map("is_motion_photo")
   phash                String?
   exif                 Json?
   /// Wall-clock time at capture (no zone). Set by the assets_local_time trigger, never by the app.
-  localAt              DateTime?   @map("local_at") @db.Timestamp(3)
+  localAt              DateTime?                @map("local_at") @db.Timestamp(3)
   /// Nearest GeoNames place to the GPS position.
-  placeId              Int?        @map("place_id")
+  placeId              Int?                     @map("place_id")
   /// Full-text search document. Maintained by triggers on assets and asset_origins.
   searchTsv            Unsupported("tsvector")? @map("search_tsv")
-  processedAt          DateTime?   @map("processed_at") @db.Timestamptz(3)
-  processingError      String?     @map("processing_error")
-  favoriteAt           DateTime?   @map("favorite_at") @db.Timestamptz(3)
+  processedAt          DateTime?                @map("processed_at") @db.Timestamptz(3)
+  processingError      String?                  @map("processing_error")
+  favoriteAt           DateTime?                @map("favorite_at") @db.Timestamptz(3)
   /// When faces and text were looked for (null: not yet).
-  analyzedAt           DateTime?   @map("analyzed_at") @db.Timestamptz(3)
-  analysisError        String?     @map("analysis_error")
+  analyzedAt           DateTime?                @map("analyzed_at") @db.Timestamptz(3)
+  analysisError        String?                  @map("analysis_error")
   /// 0–1: how much it looks like something with text to read.
-  textScore            Float?      @map("text_score") @db.Real
+  textScore            Float?                   @map("text_score") @db.Real
   /// Text read in the photo (OCR), when it looked like it had some. Part of the search document.
-  ocrText              String?     @map("ocr_text")
+  ocrText              String?                  @map("ocr_text")
   /// In Trash since. Purged 30 days later, or sooner when `purgeRequestedAt` is set ("Delete now").
-  deletedAt            DateTime?   @map("deleted_at") @db.Timestamptz(3)
-  purgeRequestedAt     DateTime?   @map("purge_requested_at") @db.Timestamptz(3)
+  deletedAt            DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  purgeRequestedAt     DateTime?                @map("purge_requested_at") @db.Timestamptz(3)
   /// Why the last purge attempt failed (e.g. the storage permission is missing).
-  purgeError           String?     @map("purge_error")
-  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  purgeError           String?                  @map("purge_error")
+  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  place          Place?          @relation(fields: [placeId], references: [id], onDelete: SetNull)
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  place          Place?               @relation(fields: [placeId], references: [id], onDelete: SetNull)
   derivatives    Derivative[]
   entries        FileEntry[]
   origins        AssetOrigin[]
   uploadSessions UploadSession[]
   albumItems     AlbumItem[]
-  coverOf        Album[]         @relation("AlbumCover")
+  coverOf        Album[]              @relation("AlbumCover")
   dismissedAsA   DuplicateDismissal[] @relation("DismissedA")
   dismissedAsB   DuplicateDismissal[] @relation("DismissedB")
   faces          Face[]
@@ -256,6 +257,15 @@ model Album {
   name         String
   /// Chosen cover; when unset (or no longer in the album) the newest item is shown.
   coverAssetId String?     @map("cover_asset_id") @db.Uuid
+  /// 'album' (made by the owner) or 'trip' (made and kept up to date by the nightly trips job).
+  kind         String      @default("album")
+  /// A trip's first and last photo, wall-clock time (like Asset.localAt).
+  tripStart    DateTime?   @map("trip_start") @db.Timestamp(3)
+  tripEnd      DateTime?   @map("trip_end") @db.Timestamp(3)
+  /// The owner renamed this trip: recomputing keeps their name.
+  nameKept     Boolean     @default(false) @map("name_kept")
+  /// The owner deleted this trip; kept, empty, so it isn't made again.
+  dismissedAt  DateTime?   @map("dismissed_at") @db.Timestamptz(3)
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
   user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -263,6 +273,7 @@ model Album {
   items        AlbumItem[]
 
   @@index([userId, updatedAt(sort: Desc)])
+  @@index([userId, kind])
   @@map("albums")
 }
 
@@ -286,18 +297,19 @@ model AlbumItem {
 
 /// GeoNames cities1000 (CC BY 4.0), loaded by `vault-admin load-places`. Read-only for the app role.
 model Place {
-  id          Int                         @id
+  id          Int                      @id
   name        String
-  asciiName   String                      @map("ascii_name")
+  asciiName   String                   @map("ascii_name")
   latitude    Float
   longitude   Float
   /// Unit vector on the sphere, for nearest-place lookups (pgvector HNSW index).
   position    Unsupported("vector(3)")
-  countryCode String                      @map("country_code")
-  countryName String?                     @map("country_name")
-  admin1Name  String?                     @map("admin1_name")
-  population  BigInt                      @default(0)
+  countryCode String                   @map("country_code")
+  countryName String?                  @map("country_name")
+  admin1Name  String?                  @map("admin1_name")
+  population  BigInt                   @default(0)
   assets      Asset[]
+  homeOf      UserSettings[]
 
   @@map("places")
 }
@@ -503,24 +515,24 @@ model Person {
 /// A face found in a photo: where (fractions of the image) and its ArcFace fingerprint.
 /// Rows are written with SQL (the vector column); see migration 20261127090000_people.
 model Face {
-  id         String                   @id @db.Uuid
-  userId     String                   @map("user_id") @db.Uuid
-  assetId    String                   @map("asset_id") @db.Uuid
-  personId   String?                  @map("person_id") @db.Uuid
-  x          Float                    @db.Real
-  y          Float                    @db.Real
-  w          Float                    @db.Real
-  h          Float                    @db.Real
-  score      Float                    @db.Real
-  quality    Float                    @db.Real
+  id         String                     @id @db.Uuid
+  userId     String                     @map("user_id") @db.Uuid
+  assetId    String                     @map("asset_id") @db.Uuid
+  personId   String?                    @map("person_id") @db.Uuid
+  x          Float                      @db.Real
+  y          Float                      @db.Real
+  w          Float                      @db.Real
+  h          Float                      @db.Real
+  score      Float                      @db.Real
+  quality    Float                      @db.Real
   embedding  Unsupported("vector(512)")
   /// auto: grouped by the app; user: placed by the owner.
-  assigned   String                   @default("auto")
-  createdAt  DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
-  user       User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  asset      Asset                    @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  person     Person?                  @relation("PersonFaces", fields: [personId], references: [id], onDelete: SetNull)
-  coverOf    Person[]                 @relation("PersonCover")
+  assigned   String                     @default("auto")
+  createdAt  DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  user       User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asset      Asset                      @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  person     Person?                    @relation("PersonFaces", fields: [personId], references: [id], onDelete: SetNull)
+  coverOf    Person[]                   @relation("PersonCover")
   rejections FaceRejection[]
 
   @@index([assetId])
@@ -539,4 +551,16 @@ model FaceRejection {
 
   @@id([faceId, personId])
   @@map("face_rejections")
+}
+
+/// Per-person settings. Row-level security like the library tables.
+model UserSettings {
+  userId      String   @id @map("user_id") @db.Uuid
+  /// Where trips are measured from; null: the place with the most photos.
+  homePlaceId Int?     @map("home_place_id")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  homePlace   Place?   @relation(fields: [homePlaceId], references: [id], onDelete: SetNull)
+
+  @@map("user_settings")
 }

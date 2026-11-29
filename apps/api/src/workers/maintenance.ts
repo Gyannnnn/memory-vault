@@ -181,7 +181,11 @@ export async function runCatalogExport(ctx: MaintenanceContext): Promise<string[
         include: {
           origins: true,
           entries: { where: { deletedAt: null } },
-          albumItems: { select: { album: { select: { name: true } } } },
+          // Albums people made; trips are found again from the photos after a rebuild.
+          albumItems: {
+            where: { album: { kind: 'album' } },
+            select: { album: { select: { name: true } } },
+          },
         },
         orderBy: { id: 'asc' },
       }),

@@ -1,4 +1,5 @@
 import type {
+  AlbumList,
   PersonSummary,
   AlbumSummary,
   AssetDetail,
@@ -114,6 +115,16 @@ export const albums = {
     });
     albumChanged(queryClient);
     return result.removed;
+  },
+};
+
+export const trips = {
+  /** Sets home (null: where most photos are); the server finds the trips again first. */
+  async setHome(queryClient: QueryClient, placeId: number | null) {
+    const list = await api<AlbumList>('/trips/home', { method: 'PUT', body: { placeId } });
+    queryClient.setQueryData(['albums'], list);
+    albumChanged(queryClient);
+    return list;
   },
 };
 

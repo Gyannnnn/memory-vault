@@ -3,11 +3,15 @@ import type { AppContext } from '../context';
 import { newId, Prisma, withUser, type Tx } from '../db';
 import { badRequest, notFound } from '../http/errors';
 import { visible } from './browse';
+import { homeOf } from '../trips/trips';
 import { MediaUrlSigner } from './media-urls';
 
 interface AlbumRow {
   id: string;
   name: string;
+  kind: 'album' | 'trip';
+  trip_start: string | null;
+  trip_end: string | null;
   created_at: Date;
   updated_at: Date;
   count: number;
@@ -28,9 +32,17 @@ export class AlbumService {
     this.urls = new MediaUrlSigner(ctx);
   }
 
-  private rows(tx: Tx, userId: string, albumId?: string): Promise<AlbumRow[]> {
+  /** Albums and trips (not dismissed ones): `where` narrows them, `order` sorts them. */
+  private rows(
+    tx: Tx,
+    userId: string,
+    where: Prisma.Sql,
+    order: Prisma.Sql = Prisma.sql`al.updated_at DESC, al.id`,
+  ): Promise<AlbumRow[]> {
     return tx.$queryRaw<AlbumRow[]>`
-      SELECT al.id, al.name, al.created_at, al.updated_at,
+      SELECT al.id, al.name, al.kind, al.created_at, al.updated_at,
+        to_char(al.trip_start, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS trip_start,
+        to_char(al.trip_end, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS trip_end,
         (SELECT count(*)::int FROM album_items ai JOIN assets a ON a.id = ai.asset_id
           WHERE ai.album_id = al.id AND ${visible(userId)}) AS count,
         coalesce(
@@ -41,8 +53,8 @@ export class AlbumService {
             ORDER BY a.local_at DESC, a.id DESC LIMIT 1)
         ) AS cover_sha256
       FROM albums al
-      WHERE al.user_id = ${userId}::uuid ${albumId ? Prisma.sql`AND al.id = ${albumId}::uuid` : Prisma.empty}
-      ORDER BY al.updated_at DESC, al.id`;
+      WHERE al.user_id = ${userId}::uuid AND al.dismissed_at IS NULL AND ${where}
+      ORDER BY ${order}`;
   }
 
   private cover(userId: string, sha256: string | null): Promise<MediaUrls | null> {
@@ -53,6 +65,8 @@ export class AlbumService {
     return {
       id: row.id,
       name: row.name,
+      kind: row.kind,
+      trip: row.trip_start && row.trip_end ? { start: row.trip_start, end: row.trip_end } : null,
       count: row.count,
       cover: await this.cover(userId, row.cover_sha256),
       createdAt: row.created_at.toISOString(),
@@ -60,9 +74,19 @@ export class AlbumService {
     };
   }
 
-  private async owned(tx: Tx, userId: string, albumId: string): Promise<void> {
-    const album = await tx.album.findFirst({ where: { id: albumId, userId }, select: { id: true } });
+  private async owned(tx: Tx, userId: string, albumId: string): Promise<{ kind: string }> {
+    const album = await tx.album.findFirst({
+      where: { id: albumId, userId, dismissedAt: null },
+      select: { kind: true },
+    });
     if (!album) throw notFound('Album not found');
+    return album;
+  }
+
+  /** A trip's photos are the ones taken on it; they're kept up to date nightly, not by hand. */
+  private async ownedAlbum(tx: Tx, userId: string, albumId: string): Promise<void> {
+    if ((await this.owned(tx, userId, albumId)).kind === 'trip')
+      throw badRequest('A trip’s photos are found automatically, so they can’t be changed by hand');
   }
 
   /** Adds the caller's visible assets among `assetIds`; anything else is ignored. */
@@ -81,7 +105,14 @@ export class AlbumService {
 
   list(userId: string): Promise<AlbumList> {
     return withUser(this.ctx.db, userId, async (tx) => {
-      const rows = await this.rows(tx, userId);
+      const rows = await this.rows(tx, userId, Prisma.sql`al.kind = 'album'`);
+      const trips = await this.rows(
+        tx,
+        userId,
+        Prisma.sql`al.kind = 'trip'`,
+        Prisma.sql`al.trip_start DESC, al.id`,
+      );
+      const home = await homeOf(tx, userId);
       const [favorites] = await tx.$queryRaw<{ count: number; cover_sha256: string | null }[]>`
         SELECT count(*)::int AS count,
           (SELECT a.sha256 FROM assets a
@@ -94,13 +125,20 @@ export class AlbumService {
           cover: await this.cover(userId, favorites?.cover_sha256 ?? null),
         },
         albums: await Promise.all(rows.map((row) => this.summary(userId, row))),
+        trips: await Promise.all(trips.map((row) => this.summary(userId, row))),
+        home: home
+          ? {
+              place: { id: home.id, name: home.name, admin1: home.admin1, country: home.country },
+              chosen: home.chosen,
+            }
+          : null,
       };
     });
   }
 
   get(userId: string, albumId: string): Promise<AlbumSummary> {
     return withUser(this.ctx.db, userId, async (tx) => {
-      const [row] = await this.rows(tx, userId, albumId);
+      const [row] = await this.rows(tx, userId, Prisma.sql`al.id = ${albumId}::uuid`);
       if (!row) throw notFound('Album not found');
       return this.summary(userId, row);
     });
@@ -121,7 +159,7 @@ export class AlbumService {
     input: { name?: string | undefined; coverAssetId?: string | null | undefined },
   ): Promise<AlbumSummary> {
     await withUser(this.ctx.db, userId, async (tx) => {
-      await this.owned(tx, userId, albumId);
+      const { kind } = await this.owned(tx, userId, albumId);
       if (input.coverAssetId) {
         const [member] = await tx.$queryRaw<{ id: string }[]>`
           SELECT a.id FROM album_items ai JOIN assets a ON a.id = ai.asset_id
@@ -131,7 +169,8 @@ export class AlbumService {
       await tx.album.update({
         where: { id: albumId },
         data: {
-          ...(input.name === undefined ? {} : { name: input.name }),
+          // A trip you renamed keeps your name when it's found again.
+          ...(input.name === undefined ? {} : { name: input.name, nameKept: kind === 'trip' }),
           ...(input.coverAssetId === undefined ? {} : { coverAssetId: input.coverAssetId }),
         },
       });
@@ -139,17 +178,28 @@ export class AlbumService {
     return this.get(userId, albumId);
   }
 
-  /** The album goes; the photos in it stay in the library. */
+  /**
+   * The album goes; the photos in it stay in the library. A trip is emptied and remembered
+   * as deleted instead, so the nightly job doesn't make it again.
+   */
   remove(userId: string, albumId: string): Promise<void> {
     return withUser(this.ctx.db, userId, async (tx) => {
-      await this.owned(tx, userId, albumId);
-      await tx.album.delete({ where: { id: albumId } });
+      const { kind } = await this.owned(tx, userId, albumId);
+      if (kind === 'trip') {
+        await tx.albumItem.deleteMany({ where: { albumId } });
+        await tx.album.update({
+          where: { id: albumId },
+          data: { dismissedAt: new Date(), coverAssetId: null },
+        });
+      } else {
+        await tx.album.delete({ where: { id: albumId } });
+      }
     });
   }
 
   addItems(userId: string, albumId: string, assetIds: string[]): Promise<{ added: number }> {
     return withUser(this.ctx.db, userId, async (tx) => {
-      await this.owned(tx, userId, albumId);
+      await this.ownedAlbum(tx, userId, albumId);
       const added = await this.add(tx, userId, albumId, assetIds);
       if (added > 0) await this.touch(tx, albumId);
       return { added };
@@ -158,7 +208,7 @@ export class AlbumService {
 
   removeItems(userId: string, albumId: string, assetIds: string[]): Promise<{ removed: number }> {
     return withUser(this.ctx.db, userId, async (tx) => {
-      await this.owned(tx, userId, albumId);
+      await this.ownedAlbum(tx, userId, albumId);
       const { count } = await tx.albumItem.deleteMany({ where: { albumId, assetId: { in: assetIds } } });
       if (count > 0) await this.touch(tx, albumId);
       return { removed: count };

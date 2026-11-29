@@ -34,7 +34,7 @@ export interface TileRow {
   favorite: boolean;
 }
 
-const MEDIA = Prisma.sql`a.kind IN ('photo', 'video', 'raw')`;
+export const MEDIA = Prisma.sql`a.kind IN ('photo', 'video', 'raw')`;
 export const TILE_COLUMNS = Prisma.sql`
   a.id, a.kind::text AS kind, a.original_name AS name, a.width, a.height,
   to_char(a.local_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS local_at,
