@@ -47,7 +47,7 @@ Runs on localhost for now; media via short-lived presigned S3 URLs (CloudFront a
 | M1 Browse                                  | done (checked by the owner 2026-11-25) |
 | M2 Upload, video, downloads, motion photos | done (owner moved on 2026-11-25)       |
 | M3 Organise, share and protect             | done (owner moved on 2026-11-27)       |
-| M4 People, OCR, trips                      | todo                                   |
+| M4 People, OCR, trips                      | built, awaiting check-in               |
 | M5 Account continuity                      | todo                                   |
 | M6 Stats, cost, encrypted folders          | todo                                   |
 
@@ -84,6 +84,17 @@ M3 delivered (2026-11-26):
 - **Activity** (Settings › Activity): sign-ins, links, downloads, exports and deletions with time, device and address.
 - **Also:** the side menu has coloured icon tiles and page titles are a slim bar (2026-11-25, owner's request).
 - **Migrations** `organise`, `trash`, `shares`, `duplicates` applied to the real database, each after a backup in `reports/` (`db-before-m3-*.dump`).
+
+M4 delivered (2026-12-05):
+
+- **People:** faces found in every photo by a local ML service (nothing sent anywhere), grouped into people nightly. The People page shows face circles (named first, small groups under "More people", hidden ones under "Hidden"); name someone once and their new photos join them. A person's page has Rename, "Same person as…" (merge), Hide, and "Not this person" on a selection. The viewer's details list the people in a photo; search finds people by name and filters by several at once (photos with all of them).
+- **Text in photos:** receipts, tickets, documents and screenshots are read on the laptop (RapidOCR), shown in the viewer's details and found by search.
+- **Trips:** albums made from photos taken more than 100 km from home ("Puri · Feb 2026"), shown under Albums › Trips with "Home: … · Change". They can be shared and downloaded like albums; renaming one keeps your name, deleting one keeps it away.
+- **Fixes on the way:** the Year, Place, Camera and Source filters in search didn't open (the chip dropped the menu's props); on phones the viewer's date had no room (Download moved to Details there).
+- **Migrations** `people`, `photo_text`, `trips` applied to the real database, each after a backup in `reports/` (`db-before-m4-*.dump`).
+- **Real library** (analysed 2026-11-29, about 3½ hours; phone-only photos fetched their 2,048 px preview at ~150 KB/s): all 18,152 photos analysed, 0 errors. 38,544 faces in 12,530 photos, 28,934 clear enough to group, into 725 people (200 in 20+ photos, 40 in 100+), none named yet. Text read in 1,393 photos. 10 trips from home in Burla (2024-10 to 2026-10), the longest May – Jun 2025 with 1,424 items.
+- **Fixed after the run:** 54 photos failed while the ML service was unreachable (the laptop was going down); a final failure is now recorded on the photo and `analyze-backfill` retries it. A 264 × 4,160 strip ran OCR out of memory and took other requests down with it; long images are now read in pieces. Grouping had split people with bursts of near-identical photos (1,214 groups, 464 with a near-twin 0.8–0.98 alike); look-alike groups are now combined. Trips first ended after 36 quiet hours, which cut the 2025 stay into ten; now a photo at home or a quiet week ends one.
+- **Later:** faces in videos (frames from the 720p streams, once the stream backlog is done); restoring names from the catalogue after `rebuild-index`.
 
 Core (from the brief): browse, timeline, map, search and filters, folders, zip download, upload with progress, video playback (HLS + Vidstack), sharing links, statistics, People (faces), passkey sign-in screens.
 
@@ -147,6 +158,13 @@ Expo dev builds, approval-based sync, trip detection, junk review, native passke
 | 2026-11-26 | Share links outside row-level security, token stored hashed (plus an encrypted copy for the owner)       | A visitor is unknown until the link is found; scope is checked in SQL with the owner's row-level security                                      |
 | 2026-11-26 | Shared pages show capture dates and previews only; names only when downloads are allowed                 | Owner's choice of privacy defaults: no places, camera details or folder paths leave through a link                                             |
 | 2026-11-26 | Near-duplicates: 7-band pHash search, within 6 bits, grouped around the best copy                        | Finds every close pair (tested) without chains of near matches joining unrelated photos; suggestions only, nothing deleted automatically       |
+| 2026-11-27 | Faces, text detection and OCR run in a local container, offline, telemetry off                           | Privacy: face data and photos never go to a third party. Models pinned by SHA-256; the container has nothing to phone home to                  |
+| 2026-11-27 | People grouped with a pgvector kNN graph and Chinese Whispers, not HDBSCAN                               | HDBSCAN needs several GB for ~30,000 faces, more than the Docker VM has; Chinese Whispers is linear in edges and needs no group count          |
+| 2026-11-27 | Names, hiding and "Not this person" are never undone by regrouping                                       | The owner's corrections are the ground truth; the nightly job only regroups faces nobody has touched                                           |
+| 2026-11-28 | Face circles are CSS crops of the 1,080 px preview                                                       | No extra objects in S3 and nothing to keep in sync when people change                                                                          |
+| 2026-11-29 | OCR only on photos CLIP rates text-like; English only for now                                            | Keeps the backfill to hours, not days; Hindi or Odia models can be added later                                                                 |
+| 2026-11-29 | Trips: > 100 km from home, ended by a photo at home or a quiet week; ≥ 5 items, ≥ 2 located              | At 36 hours the real library's two months away in 2025 became ten trips; a week gives 10 that match (home Burla)                               |
+| 2026-12-05 | Unnamed groups whose mean faces are ≥ 0.7 alike are combined (centroid linkage)                          | Bursts split one person into many groups; on the real library fragments were 0.8–0.98 alike, different people 0.3–0.5                          |
 
 ## Open questions
 

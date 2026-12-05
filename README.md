@@ -10,7 +10,7 @@ A private, long-lived home for photos, videos and files on AWS S3 — with a Nod
 | `apps/cli`             | `vault` CLI: scan, dry-run, phone import over adb, resumable uploads, junk review, reports |
 | `apps/web`             | Next.js web app (Phase 2)                                                                  |
 | `apps/mobile`          | Expo app (Phase 3)                                                                         |
-| `services/face-worker` | Python worker: junk classifier and face recognition                                        |
+| `services/face-worker` | Local ML service, offline: junk classifier, faces, text-like photos and OCR                |
 | `packages/shared`      | Zod schemas, types and rules shared by every app                                           |
 | `packages/media`       | Node-only media utilities: hashing, perceptual hashes, read-only source access             |
 | `packages/api-client`  | Typed API client                                                                           |
@@ -62,6 +62,9 @@ pnpm vault-admin integrity | backup | catalog | rebuild-index
 pnpm vault-admin load-places   # place names for photos with GPS (GeoNames, CC BY 4.0)
 pnpm vault-admin transcode-backfill [--dry-run] [--limit N]   # streaming versions of existing videos
 pnpm vault-admin motion-backfill   # playable clips of existing motion photos
+pnpm vault-admin analyze-backfill [--dry-run] [--limit N]   # faces and text in existing photos (local ML)
+pnpm vault-admin people-cluster   # group faces into people now (also nightly)
+pnpm vault-admin trips            # find trips now (also nightly)
 pnpm test        # unit, integration and end-to-end tests (needs `docker compose --profile test up -d`)
 pnpm test:aws    # checks presigned checksums against the real bucket
 ```
