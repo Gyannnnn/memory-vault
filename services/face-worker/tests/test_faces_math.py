@@ -24,3 +24,19 @@ def test_sharpness_is_lower_when_blurred():
     image = Image.new("RGB", (112, 112), "white")
     ImageDraw.Draw(image).rectangle((30, 30, 80, 80), outline="black", width=3)
     assert sharpness(image) > 4 * sharpness(image.filter(ImageFilter.GaussianBlur(4)))
+
+
+def test_long_images_are_read_in_pieces_no_longer_than_three_to_one():
+    from PIL import Image
+
+    from face_worker.text import MAX_ASPECT, pieces
+
+    assert [piece.size for piece in pieces(Image.new("RGB", (1536, 2048)))] == [(1536, 2048)]
+    strip = pieces(Image.new("RGB", (130, 2048)))
+    assert len(strip) > 1
+    assert all(piece.size[0] == 130 and piece.size[1] <= 130 * MAX_ASPECT for piece in strip)
+    wide = pieces(Image.new("RGB", (2048, 300)))
+    assert all(piece.size[1] == 300 and piece.size[0] <= 300 * MAX_ASPECT for piece in wide)
+    # Together the pieces cover the whole image.
+    assert sum(piece.size[1] for piece in strip) >= 2048
+    assert pieces(Image.new("RGB", (8, 2048))) == []

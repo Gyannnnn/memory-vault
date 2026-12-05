@@ -82,3 +82,15 @@ def test_reads_text_only_from_text_like_photos(analyzer: Analyzer):
     portrait = analyzer.analyze(jpeg(Image.open(FIXTURES / "koch-2018.jpg").convert("RGB")))
     assert portrait["textScore"] < 0.5
     assert portrait["text"] is None
+
+
+def test_a_thin_strip_is_read_without_running_out_of_memory(analyzer: Analyzer):
+    # 130 x 2,048 once grew to ~736 x 11,600 inside OCR and was killed at the 1.5 GB limit.
+    assert analyzer.analyze(jpeg(Image.new("RGB", (130, 2048), (220, 220, 220))))["width"] == 130
+    strip = Image.new("RGB", (260, 2048), "white")
+    draw = ImageDraw.Draw(strip)
+    font = ImageFont.load_default(size=40)
+    for row, line in enumerate(["PNR", "4821305", "SEAT", "B2 41", "TOTAL", "Rs 655"]):
+        draw.text((20, 60 + row * 320), line, fill="black", font=font)
+    text = analyzer.text.read(strip)
+    assert "4821305" in text and "655" in text
