@@ -96,6 +96,15 @@ M4 delivered (2026-12-05):
 - **Fixed after the run:** 54 photos failed while the ML service was unreachable (the laptop was going down); a final failure is now recorded on the photo and `analyze-backfill` retries it. A 264 × 4,160 strip ran OCR out of memory and took other requests down with it; long images are now read in pieces. Grouping had split people with bursts of near-identical photos (1,214 groups, 464 with a near-twin 0.8–0.98 alike); look-alike groups are now combined. Trips first ended after 36 quiet hours, which cut the 2025 stay into ten; now a photo at home or a quiet week ends one.
 - **Later:** faces in videos (frames from the 720p streams, once the stream backlog is done); restoring names from the catalogue after `rebuild-index`.
 
+People refinements (2026-12-05, after the M4 check-in):
+
+- **People page redesigned:** compact cards (face, name, photo count, relationships) with a favourite heart and a menu. Favourites come first (two rows, then "Show all", so 100 of them still fit), then Named, Not named yet (48 at a time), More people and Hidden. Search as you type by name or relationship ("/" to start, Enter opens the first match), filter by Favourites or a relationship, sort by name or most photos. Select (or long-press on a phone) to merge several people, favourite or hide them together.
+- **Relationships:** up to 8 labels per person, from Family, Friend, Classmate, Colleague, Relative, Partner, Neighbour, Teacher or your own; each becomes a filter.
+- **Covers:** chosen automatically as the face that makes the best avatar (big on the preview, alone or nearly so, not cut off, typical of the person), or picked by you from their faces, clearest first. On the real library, for the 200 people in 20+ photos: median cover face 78 → 109 px, covers from group photos 149 → 92, under 80 px 103 → 67.
+- **Same person, or not:** a person's page suggests people whose faces are on average ≥ 0.5 alike (often them from the side); "Same person" merges, "Not the same" stops the suggestion. "Same person as…" lists them first. Your largest person gets 5 suggestions (groups of 3–42 photos).
+- **Faster page:** face crops load only near the screen; the page used to fetch all ~500 face previews (~100 KB each) on open.
+- **Migration** `people_details` applied to the real database after a backup (`reports/db-before-people-details.dump`).
+
 Core (from the brief): browse, timeline, map, search and filters, folders, zip download, upload with progress, video playback (HLS + Vidstack), sharing links, statistics, People (faces), passkey sign-in screens.
 
 Accepted feature suggestions (2026-11-24, all yes):
@@ -165,6 +174,9 @@ Expo dev builds, approval-based sync, trip detection, junk review, native passke
 | 2026-11-29 | OCR only on photos CLIP rates text-like; English only for now                                            | Keeps the backfill to hours, not days; Hindi or Odia models can be added later                                                                 |
 | 2026-11-29 | Trips: > 100 km from home, ended by a photo at home or a quiet week; ≥ 5 items, ≥ 2 located              | At 36 hours the real library's two months away in 2025 became ten trips; a week gives 10 that match (home Burla)                               |
 | 2026-12-05 | Unnamed groups whose mean faces are ≥ 0.7 alike are combined (centroid linkage)                          | Bursts split one person into many groups; on the real library fragments were 0.8–0.98 alike, different people 0.3–0.5                          |
+| 2026-12-05 | Automatic cover: quality × size on the preview (to 160 px) × alone-ness × not cut off × typicality       | Quality stopped growing at 100 px, so small faces in group photos won: 149 of 200 main covers were group photos, median 78 px                  |
+| 2026-12-05 | A favourite, a relationship or a chosen cover settles a person like a name: never regrouped              | The owner has made them their own; regrouping must not dissolve them                                                                           |
+| 2026-12-05 | People whose mean faces are ≥ 0.5 alike are suggested as maybe one person, never merged on their own     | Side views sit at 0.5–0.7 from the same face; below 0.6 automatic merging would also join different people                                     |
 
 ## Open questions
 
