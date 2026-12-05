@@ -355,7 +355,7 @@ program
       for (const user of users) {
         const summary = await clusterPeople(context, user.id);
         console.log(
-          `${summary.faces.toLocaleString()} faces grouped: ${summary.people.toLocaleString()} unnamed people (${summary.created} new, ${summary.removed} gone), ${summary.merged} groups joined someone you named.`,
+          `${summary.faces.toLocaleString()} faces grouped: ${summary.people.toLocaleString()} unnamed people (${summary.created} new, ${summary.removed} gone), ${summary.merged} groups joined someone you named, ${summary.combined} look-alike groups put together.`,
         );
       }
     });

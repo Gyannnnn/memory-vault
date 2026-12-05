@@ -10,6 +10,8 @@ export const NEIGHBOURS = 20;
 export const MIN_GROUP = 3;
 /** A new group whose average face is this close to a kept person's joins them. */
 export const MERGE_SIMILARITY = 0.6;
+/** Groups whose average faces are this alike are one person split apart (see combineLookalikes). */
+export const COMBINE_SIMILARITY = 0.7;
 
 /**
  * Chinese Whispers (Biemann 2006, used by dlib for faces): every node repeatedly takes the
@@ -67,6 +69,97 @@ export function chineseWhispers(
   return new Map(nodes.map((node, position) => [node, nodes[labels[position]!]!]));
 }
 
+export interface GroupCentre {
+  id: string;
+  /** Faces in the group. */
+  faces: number;
+  /** Their mean embedding. */
+  centre: number[];
+}
+
+const dot = (a: Float64Array, b: Float64Array) => {
+  let sum = 0;
+  for (let index = 0; index < a.length; index += 1) sum += a[index]! * b[index]!;
+  return sum;
+};
+const unit = (vector: Float64Array) => {
+  const length = Math.sqrt(dot(vector, vector)) || 1;
+  return vector.map((value) => value / length);
+};
+
+/**
+ * Puts back together a person the graph split apart. Over a nearest-neighbour graph, someone
+ * with many near-identical photos (bursts, forwarded copies) falls apart: each copy's nearest
+ * neighbours are all copies of itself, so each burst becomes its own group. In the owner's
+ * library 464 of 1,214 groups had another group 0.8–0.98 alike, while different people were
+ * 0.3–0.5 apart. Centroid linkage: the most alike pair of groups is merged while their mean
+ * faces are at least `threshold` alike, the merged mean being that of all its faces, so a
+ * chain of look-alikes can't pull in someone else. Returns group id → the id it joins (the
+ * larger group's).
+ */
+export function combineLookalikes(
+  groups: GroupCentre[],
+  threshold = COMBINE_SIMILARITY,
+): Map<string, string> {
+  const count = groups.length;
+  const sums = groups.map((group) => Float64Array.from(group.centre, (value) => value * group.faces));
+  const units = sums.map(unit);
+  const faces = groups.map((group) => group.faces);
+  const alive = groups.map(() => true);
+  // Each group's most alike other group, so a merge only recomputes the rows it affects.
+  const best = new Int32Array(count).fill(-1);
+  const bestSimilarity = new Float64Array(count).fill(-Infinity);
+  const refresh = (row: number) => {
+    best[row] = -1;
+    bestSimilarity[row] = -Infinity;
+    for (let other = 0; other < count; other += 1) {
+      if (other === row || !alive[other]) continue;
+      const similarity = dot(units[row]!, units[other]!);
+      if (similarity > bestSimilarity[row]) {
+        best[row] = other;
+        bestSimilarity[row] = similarity;
+      }
+    }
+  };
+  for (let row = 0; row < count; row += 1) refresh(row);
+
+  const joined = new Map<number, number>();
+  for (;;) {
+    let row = -1;
+    for (let index = 0; index < count; index += 1)
+      if (alive[index] && (row < 0 || bestSimilarity[index]! > bestSimilarity[row]!)) row = index;
+    if (row < 0 || best[row]! < 0 || bestSimilarity[row]! < threshold) break;
+    let keep = row;
+    let gone = best[row]!;
+    if (faces[gone]! > faces[keep]! || (faces[gone] === faces[keep] && groups[gone]!.id < groups[keep]!.id))
+      [keep, gone] = [gone, keep];
+    sums[keep] = sums[keep]!.map((value, index) => value + sums[gone]![index]!);
+    units[keep] = unit(sums[keep]!);
+    faces[keep] = faces[keep]! + faces[gone]!;
+    alive[gone] = false;
+    joined.set(gone, keep);
+    refresh(keep);
+    for (let other = 0; other < count; other += 1) {
+      if (!alive[other] || other === keep) continue;
+      if (best[other] === keep || best[other] === gone) refresh(other);
+      else {
+        const similarity = dot(units[other]!, units[keep]!);
+        if (similarity > bestSimilarity[other]!) {
+          best[other] = keep;
+          bestSimilarity[other] = similarity;
+        }
+      }
+    }
+  }
+  const result = new Map<string, string>();
+  for (const from of joined.keys()) {
+    let to = joined.get(from)!;
+    while (joined.has(to)) to = joined.get(to)!;
+    result.set(groups[from]!.id, groups[to]!.id);
+  }
+  return result;
+}
+
 export interface ClusterSummary {
   /** Faces regrouped (those not with a named, hidden or hand-placed person). */
   faces: number;
@@ -76,6 +169,8 @@ export interface ClusterSummary {
   removed: number;
   /** Groups that joined a person you named or hid. */
   merged: number;
+  /** Groups put back together because they were one person split apart. */
+  combined: number;
 }
 
 /**
@@ -103,7 +198,14 @@ export async function clusterPeople(
           SELECT p.id FROM people p WHERE p.user_id = ${userId}::uuid AND (p.name IS NOT NULL OR p.hidden
             OR EXISTS (SELECT 1 FROM faces u WHERE u.person_id = p.id AND u.assigned = 'user'))))`,
   }));
-  const summary: ClusterSummary = { faces: free.length, people: 0, created: 0, removed: 0, merged: 0 };
+  const summary: ClusterSummary = {
+    faces: free.length,
+    people: 0,
+    created: 0,
+    removed: 0,
+    merged: 0,
+    combined: 0,
+  };
   const freeIds = free.map((face) => face.id);
 
   // Links between unsettled faces, a batch at a time (each its own short transaction).
@@ -131,6 +233,31 @@ export async function clusterPeople(
   const labels = chineseWhispers(freeIds, edges);
   const groups = new Map<string, string[]>();
   for (const [face, label] of labels) groups.set(label, [...(groups.get(label) ?? []), face]);
+
+  // A person split apart is put back together (pairs too, which may then reach MIN_GROUP).
+  const candidates = [...groups].filter(([, faces]) => faces.length >= 2);
+  if (candidates.length > 1) {
+    const faceIds = candidates.flatMap(([, faces]) => faces);
+    const faceLabels = candidates.flatMap(([label, faces]) => faces.map(() => label));
+    const centres = await withUser(
+      ctx.db,
+      userId,
+      (tx) =>
+        tx.$queryRaw<{ label: string; faces: number; centre: string }[]>`
+        SELECT v.label, count(*)::int AS faces, avg(f.embedding)::text AS centre
+        FROM unnest(${faceIds}::uuid[], ${faceLabels}::text[]) AS v(face_id, label)
+        JOIN faces f ON f.id = v.face_id
+        GROUP BY v.label`,
+    );
+    const joins = combineLookalikes(
+      centres.map((row) => ({ id: row.label, faces: row.faces, centre: JSON.parse(row.centre) as number[] })),
+    );
+    for (const [from, to] of joins) {
+      groups.set(to, [...groups.get(to)!, ...groups.get(from)!]);
+      groups.delete(from);
+    }
+    summary.combined = joins.size;
+  }
   const kept = [...groups.values()]
     .filter((group) => group.length >= MIN_GROUP)
     .sort((a, b) => b.length - a.length);
