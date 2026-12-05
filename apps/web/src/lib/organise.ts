@@ -7,6 +7,8 @@ import type {
   AssetTile,
   FolderListing,
   OnThisDayResponse,
+  UpdatePeopleRequest,
+  UpdatePersonRequest,
 } from '@memory-vault/shared';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { api } from './api';
@@ -164,20 +166,32 @@ const peopleChanged = (queryClient: QueryClient) => {
 };
 
 export const people = {
-  async update(
-    queryClient: QueryClient,
-    id: string,
-    body: { name?: string | null; hidden?: boolean; coverFaceId?: string },
-  ) {
+  async update(queryClient: QueryClient, id: string, body: UpdatePersonRequest) {
     const person = await api<PersonSummary>(`/people/${id}`, { method: 'PATCH', body });
     peopleChanged(queryClient);
     return person;
   },
+  /** Favourites or hides (or the opposite) several people at once. */
+  async updateMany(queryClient: QueryClient, body: UpdatePeopleRequest) {
+    const { updated } = await api<{ updated: number }>('/people', { method: 'PATCH', body });
+    peopleChanged(queryClient);
+    return updated;
+  },
   async merge(queryClient: QueryClient, id: string, into: string) {
-    const person = await api<PersonSummary>(`/people/${id}/merge`, { method: 'POST', body: { into } });
-    queryClient.removeQueries({ queryKey: ['people', id] });
+    return people.mergeMany(queryClient, [id], into);
+  },
+  /** Everyone in `from` becomes `into`. */
+  async mergeMany(queryClient: QueryClient, from: string[], into: string) {
+    const person = await api<PersonSummary>('/people/merge', { method: 'POST', body: { from, into } });
+    for (const id of from) queryClient.removeQueries({ queryKey: ['people', id] });
     peopleChanged(queryClient);
     return person;
+  },
+  /** "Not the same person": stops suggesting these two as one. */
+  async notSame(queryClient: QueryClient, id: string, other: string) {
+    await api<{ ok: true }>(`/people/${id}/not-same`, { method: 'POST', body: { other } });
+    void queryClient.invalidateQueries({ queryKey: ['people', id] });
+    void queryClient.invalidateQueries({ queryKey: ['people', other] });
   },
   /** "Not this person". */
   async remove(queryClient: QueryClient, id: string, assetIds: string[]) {

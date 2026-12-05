@@ -1,6 +1,8 @@
 import type {
   PeopleList,
+  PersonFacesPage,
   PersonSummary,
+  SimilarPeople,
   AlbumList,
   AlbumSummary,
   AssetDetail,
@@ -82,6 +84,25 @@ export const libraryQueries = {
     queryOptions({
       queryKey: ['people', id],
       queryFn: () => api<PersonSummary>(`/people/${id}`),
+      staleTime: MEDIA_STALE_MS,
+    }),
+  /** A person's faces, best cover first. */
+  personFaces: (id: string) =>
+    infiniteQueryOptions({
+      queryKey: ['people', id, 'faces'],
+      queryFn: ({ pageParam }) => api<PersonFacesPage>(`/people/${id}/faces?offset=${pageParam}&limit=48`),
+      initialPageParam: 0,
+      getNextPageParam: (page, pages) => {
+        const loaded = pages.reduce((sum, item) => sum + item.faces.length, 0);
+        return page.faces.length > 0 && loaded < page.total ? loaded : undefined;
+      },
+      staleTime: MEDIA_STALE_MS,
+    }),
+  /** People who might be the same person as this one. */
+  similarPeople: (id: string) =>
+    queryOptions({
+      queryKey: ['people', id, 'similar'],
+      queryFn: () => api<SimilarPeople>(`/people/${id}/similar`),
       staleTime: MEDIA_STALE_MS,
     }),
   album: (id: string) =>
