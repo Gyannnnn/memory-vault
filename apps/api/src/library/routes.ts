@@ -7,8 +7,12 @@ import {
   dismissDuplicatesRequest,
   duplicatesQuery,
   favoriteRequest,
+  mergeManyPeopleRequest,
   mergePeopleRequest,
+  notSamePersonRequest,
+  personFacesQuery,
   removeFromPersonRequest,
+  updatePeopleRequest,
   updatePersonRequest,
   updateAlbumRequest,
   onThisDayQuery,
@@ -106,6 +110,16 @@ export function libraryRoutes(ctx: AppContext): Router {
     response.json(await people.list(authOf(request).userId));
   });
 
+  router.patch('/people', async (request, response) => {
+    const { ids, hidden, favorite } = parse(updatePeopleRequest, request.body);
+    response.json(await people.updateMany(authOf(request).userId, { ids, hidden, favorite }));
+  });
+
+  router.post('/people/merge', async (request, response) => {
+    const { from, into } = parse(mergeManyPeopleRequest, request.body);
+    response.json(await people.mergeMany(authOf(request).userId, from, into));
+  });
+
   router.get('/people/:id', async (request, response) => {
     response.json(await people.get(authOf(request).userId, parse(z.uuid(), request.params.id)));
   });
@@ -118,6 +132,22 @@ export function libraryRoutes(ctx: AppContext): Router {
   router.post('/people/:id/merge', async (request, response) => {
     const { into } = parse(mergePeopleRequest, request.body);
     response.json(await people.merge(authOf(request).userId, parse(z.uuid(), request.params.id), into));
+  });
+
+  router.get('/people/:id/faces', async (request, response) => {
+    const { offset, limit } = parse(personFacesQuery, request.query);
+    response.json(
+      await people.faces(authOf(request).userId, parse(z.uuid(), request.params.id), offset, limit),
+    );
+  });
+
+  router.get('/people/:id/similar', async (request, response) => {
+    response.json(await people.similar(authOf(request).userId, parse(z.uuid(), request.params.id)));
+  });
+
+  router.post('/people/:id/not-same', async (request, response) => {
+    const { other } = parse(notSamePersonRequest, request.body);
+    response.json(await people.notSame(authOf(request).userId, parse(z.uuid(), request.params.id), other));
   });
 
   router.post('/people/:id/remove', async (request, response) => {

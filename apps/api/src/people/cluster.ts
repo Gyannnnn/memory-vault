@@ -1,6 +1,6 @@
 import type { AppContext } from '../context';
 import { newId, withUser } from '../db';
-import { GOOD_FACE, refreshCovers, searchSettings } from './faces';
+import { GOOD_FACE, refreshCovers, searchSettings, SETTLED } from './faces';
 
 /** Two faces are linked when at least this similar (cosine, ArcFace)… */
 export const EDGE_SIMILARITY = 0.5;
@@ -161,21 +161,22 @@ export function combineLookalikes(
 }
 
 export interface ClusterSummary {
-  /** Faces regrouped (those not with a named, hidden or hand-placed person). */
+  /** Faces regrouped (those not with a settled person, nor placed by hand). */
   faces: number;
   /** People made or kept from this run's groups. */
   people: number;
   created: number;
   removed: number;
-  /** Groups that joined a person you named or hid. */
+  /** Groups that joined a settled person. */
   merged: number;
   /** Groups put back together because they were one person split apart. */
   combined: number;
 }
 
 /**
- * Regroups every face that isn't settled. Settled: faces with a person the owner named or hid,
- * and faces the owner placed. Unsettled faces are grouped afresh; groups keep the id of the
+ * Regroups every face that isn't settled. Settled: faces with a person the owner made their
+ * own (named, hid, made a favourite, gave a relationship or a cover; see SETTLED) or placed
+ * a face with, and faces the owner placed. Unsettled faces are grouped afresh; groups keep the id of the
  * unnamed person most of them had before (so links to them hold), groups too small are left
  * ungrouped, a group that looks like a settled person joins them, and "Not this person" is
  * always respected.
@@ -188,14 +189,14 @@ export async function clusterPeople(
     settled: (
       await tx.$queryRaw<{ id: string }[]>`
         SELECT p.id FROM people p
-        WHERE p.user_id = ${userId}::uuid AND (p.name IS NOT NULL OR p.hidden
+        WHERE p.user_id = ${userId}::uuid AND (${SETTLED}
           OR EXISTS (SELECT 1 FROM faces f WHERE f.person_id = p.id AND f.assigned = 'user'))`
     ).map((row) => row.id),
     free: await tx.$queryRaw<{ id: string; person_id: string | null }[]>`
       SELECT f.id, f.person_id FROM faces f
       WHERE f.user_id = ${userId}::uuid AND f.quality >= ${GOOD_FACE} AND f.assigned = 'auto'
         AND (f.person_id IS NULL OR f.person_id NOT IN (
-          SELECT p.id FROM people p WHERE p.user_id = ${userId}::uuid AND (p.name IS NOT NULL OR p.hidden
+          SELECT p.id FROM people p WHERE p.user_id = ${userId}::uuid AND (${SETTLED}
             OR EXISTS (SELECT 1 FROM faces u WHERE u.person_id = p.id AND u.assigned = 'user'))))`,
   }));
   const summary: ClusterSummary = {
@@ -291,7 +292,7 @@ export async function clusterPeople(
       WHERE f.id = v.face_id
         AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.face_id = f.id AND r.person_id = v.person_id)`;
 
-    // A group that looks like someone settled (named or hidden) joins them.
+    // A group that looks like someone settled joins them.
     if (settled.length && assignments.length) {
       const pairs = await tx.$queryRaw<{ group_id: string; person_id: string; similarity: number }[]>`
         WITH groups AS (
@@ -316,12 +317,12 @@ export async function clusterPeople(
     // Unsettled people left with no faces go; everyone gets a cover that is theirs.
     const removed = await tx.$executeRaw`
       DELETE FROM people p
-      WHERE p.user_id = ${userId}::uuid AND p.name IS NULL AND NOT p.hidden
+      WHERE p.user_id = ${userId}::uuid AND NOT ${SETTLED}
         AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.person_id = p.id)`;
     summary.removed = removed;
     await refreshCovers(tx, userId);
     const [count] = await tx.$queryRaw<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM people WHERE user_id = ${userId}::uuid AND name IS NULL AND NOT hidden`;
+      SELECT count(*)::int AS n FROM people p WHERE p.user_id = ${userId}::uuid AND NOT ${SETTLED}`;
     summary.people = count?.n ?? 0;
   });
   ctx.logger.info({ userId, ...summary }, 'people grouped');

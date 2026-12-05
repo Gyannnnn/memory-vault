@@ -191,20 +191,35 @@ export async function runCatalogExport(ctx: MaintenanceContext): Promise<string[
       }),
       folders: await tx.folder.findMany({ select: { id: true, parentId: true, name: true } }),
       named: await tx.$queryRaw<
-        { sha256: string; name: string; x: number; y: number; w: number; h: number }[]
+        {
+          sha256: string;
+          name: string;
+          favorite: boolean;
+          relationships: string[];
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+        }[]
       >`
-        SELECT a.sha256, p.name, f.x, f.y, f.w, f.h
+        SELECT a.sha256, p.name, p.favorite_at IS NOT NULL AS favorite, p.relationships, f.x, f.y, f.w, f.h
         FROM faces f JOIN people p ON p.id = f.person_id JOIN assets a ON a.id = f.asset_id
         WHERE p.name IS NOT NULL`,
     }));
-    // Named people per photo, with where their face is, so names can be put back after a rebuild.
-    const peopleBySha = new Map<string, { name: string; box: number[] }[]>();
+    // Named people per photo, with where their face is (and whether they're a favourite, and
+    // their relationships), so they can be put back after a rebuild.
+    const peopleBySha = new Map<
+      string,
+      { name: string; box: number[]; favorite?: true; relationships?: string[] }[]
+    >();
     for (const face of named)
       peopleBySha.set(face.sha256, [
         ...(peopleBySha.get(face.sha256) ?? []),
         {
           name: face.name,
           box: [face.x, face.y, face.w, face.h].map((value) => Math.round(value * 1e4) / 1e4),
+          ...(face.favorite ? { favorite: true as const } : {}),
+          ...(face.relationships.length ? { relationships: face.relationships } : {}),
         },
       ]);
     const byId = new Map(folders.map((folder) => [folder.id, folder]));

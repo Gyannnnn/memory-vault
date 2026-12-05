@@ -54,6 +54,7 @@ model User {
   faces               Face[]
   settings            UserSettings?
   faceRejections      FaceRejection[]
+  personNotSame       PersonNotSame[]
 
   @@map("users")
 }
@@ -496,17 +497,24 @@ model DuplicateDismissal {
 /// Someone whose face appears in the library. Unnamed until the owner names them; named or
 /// hidden people (and faces the owner placed) are never regrouped automatically.
 model Person {
-  id          String          @id @db.Uuid
-  userId      String          @map("user_id") @db.Uuid
-  name        String?
-  hidden      Boolean         @default(false)
-  coverFaceId String?         @map("cover_face_id") @db.Uuid
-  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
-  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  cover       Face?           @relation("PersonCover", fields: [coverFaceId], references: [id], onDelete: SetNull)
-  faces       Face[]          @relation("PersonFaces")
-  rejections  FaceRejection[]
+  id            String          @id @db.Uuid
+  userId        String          @map("user_id") @db.Uuid
+  name          String?
+  hidden        Boolean         @default(false)
+  coverFaceId   String?         @map("cover_face_id") @db.Uuid
+  /// The owner picked the cover; it is never replaced automatically.
+  coverChosen   Boolean         @default(false) @map("cover_chosen")
+  favoriteAt    DateTime?       @map("favorite_at") @db.Timestamptz(3)
+  /// Labels the owner gave, e.g. Friend, Classmate (at most 8).
+  relationships String[]        @default([])
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cover         Face?           @relation("PersonCover", fields: [coverFaceId], references: [id], onDelete: SetNull)
+  faces         Face[]          @relation("PersonFaces")
+  rejections    FaceRejection[]
+  notSame       PersonNotSame[] @relation("NotSamePerson")
+  notSameOther  PersonNotSame[] @relation("NotSameOther")
 
   @@index([userId])
   @@map("people")
@@ -551,6 +559,22 @@ model FaceRejection {
 
   @@id([faceId, personId])
   @@map("face_rejections")
+}
+
+/// Two people the owner said are different: never suggested as the same again.
+/// Each pair once, smaller id first.
+model PersonNotSame {
+  userId    String   @map("user_id") @db.Uuid
+  personId  String   @map("person_id") @db.Uuid
+  otherId   String   @map("other_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  person    Person   @relation("NotSamePerson", fields: [personId], references: [id], onDelete: Cascade)
+  other     Person   @relation("NotSameOther", fields: [otherId], references: [id], onDelete: Cascade)
+
+  @@id([personId, otherId])
+  @@index([otherId])
+  @@map("person_not_same")
 }
 
 /// Per-person settings. Row-level security like the library tables.

@@ -1,4 +1,4 @@
-import type { Tx } from '../db';
+import { Prisma, type Tx } from '../db';
 
 /** Faces at least this good (sharp, big, confidently detected) are used to form groups. */
 export const GOOD_FACE = 0.25;
@@ -9,16 +9,71 @@ export const JOIN_NEIGHBOURS = 10;
 /** …each at least this similar (cosine, ArcFace). */
 export const JOIN_SIMILARITY = 0.55;
 
-/** Gives everyone whose cover is missing or no longer theirs their best visible face. */
-export async function refreshCovers(tx: Tx, userId: string): Promise<void> {
+/**
+ * People the owner has made their own (named, hidden, a favourite, given a relationship or a
+ * cover): their faces are never regrouped and they are never removed. Needs `people p`.
+ */
+export const SETTLED = Prisma.sql`(p.name IS NOT NULL OR p.hidden OR p.favorite_at IS NOT NULL
+  OR cardinality(p.relationships) > 0 OR p.cover_chosen)`;
+
+/** A face this many pixels across on the 1,080 px preview fills a face circle sharply. */
+export const COVER_FACE_PX = 160;
+
+/**
+ * Every visible face of these people (all of the owner's when null) with how good a cover
+ * it makes, best first per person: `id, person_id, asset_id, score`. Quality alone stops
+ * growing at 100 px, so a small face in a group photo used to tie with a close-up; this
+ * also wants the face big on the preview the crop is cut from, alone or nearly so in the
+ * photo, not cut off at an edge, and typical of the person.
+ */
+export function coverCandidates(userId: string, personIds: string[] | null): Prisma.Sql {
+  const only = personIds ? Prisma.sql`AND f.person_id = ANY(${personIds}::uuid[])` : Prisma.empty;
+  return Prisma.sql`
+    WITH mine AS (
+      SELECT f.id, f.person_id, f.asset_id, f.quality, f.x, f.y, f.w, f.h, f.embedding
+      FROM faces f JOIN assets a ON a.id = f.asset_id AND a.deleted_at IS NULL
+      WHERE f.user_id = ${userId}::uuid AND f.person_id IS NOT NULL ${only}),
+    centres AS (SELECT person_id, avg(embedding) AS centre FROM mine GROUP BY person_id),
+    crowds AS (
+      SELECT asset_id, count(*)::int AS faces FROM faces
+      WHERE asset_id IN (SELECT asset_id FROM mine) GROUP BY asset_id)
+    SELECT m.id, m.person_id, m.asset_id,
+      m.quality
+      * least(1, least(m.w * d.width, m.h * d.height) / ${COVER_FACE_PX})
+      * CASE WHEN c.faces <= 1 THEN 1 WHEN c.faces = 2 THEN 0.85 ELSE 0.6 END
+      * CASE WHEN m.x > 0.01 AND m.y > 0.01 AND m.x + m.w < 0.99 AND m.y + m.h < 0.99 THEN 1 ELSE 0.6 END
+      * least(1, greatest(0, 1 - (m.embedding <=> ce.centre)) / 0.75) AS score
+    FROM mine m
+    JOIN derivatives d ON d.asset_id = m.asset_id AND d.variant = 'md'
+    JOIN crowds c ON c.asset_id = m.asset_id
+    JOIN centres ce ON ce.person_id = m.person_id`;
+}
+
+/**
+ * Gives these people (everyone when null) the best cover face they have, unless the owner
+ * chose one that is still theirs and visible.
+ */
+export async function refreshCovers(
+  tx: Tx,
+  userId: string,
+  personIds: string[] | null = null,
+): Promise<void> {
+  const only = personIds ? Prisma.sql`AND p.id = ANY(${personIds}::uuid[])` : Prisma.empty;
+  // A chosen cover that left the person (or went to Trash) stops being chosen.
   await tx.$executeRaw`
-    UPDATE people p SET cover_face_id = (
-      SELECT f.id FROM faces f
-      JOIN assets a ON a.id = f.asset_id AND a.deleted_at IS NULL
-      WHERE f.person_id = p.id ORDER BY f.quality DESC, f.id LIMIT 1), updated_at = now()
-    WHERE p.user_id = ${userId}::uuid AND (p.cover_face_id IS NULL OR NOT EXISTS (
+    UPDATE people p SET cover_chosen = false
+    WHERE p.user_id = ${userId}::uuid AND p.cover_chosen ${only} AND NOT EXISTS (
       SELECT 1 FROM faces c JOIN assets ca ON ca.id = c.asset_id AND ca.deleted_at IS NULL
-      WHERE c.id = p.cover_face_id AND c.person_id = p.id))`;
+      WHERE c.id = p.cover_face_id AND c.person_id = p.id)`;
+  await tx.$executeRaw`
+    WITH best AS (
+      SELECT DISTINCT ON (person_id) person_id, id
+      FROM (${coverCandidates(userId, personIds)}) candidates
+      ORDER BY person_id, score DESC, id)
+    UPDATE people p SET cover_face_id = best.id, updated_at = now()
+    FROM people q LEFT JOIN best ON best.person_id = q.id
+    WHERE p.id = q.id AND p.user_id = ${userId}::uuid AND NOT p.cover_chosen ${only}
+      AND p.cover_face_id IS DISTINCT FROM best.id`;
 }
 
 /** pgvector's text form of a vector. */
