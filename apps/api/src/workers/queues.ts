@@ -83,8 +83,12 @@ export function createJobs(connection: Redis): Jobs {
       );
     },
     async analyze(job) {
+      const jobId = `analyze-${job.assetId}${job.force ? `-${Date.now()}` : ''}`;
+      // A job that ran out of attempts keeps its id, so adding it again would do nothing: retry it.
+      const previous = await analyze.getJob(jobId);
+      if (previous && (await previous.isFailed())) return previous.retry();
       await analyze.add('analyze', job, {
-        jobId: `analyze-${job.assetId}${job.force ? `-${Date.now()}` : ''}`,
+        jobId,
         attempts: 5,
         backoff: { type: 'exponential', delay: 60_000 },
         removeOnComplete: 1000,

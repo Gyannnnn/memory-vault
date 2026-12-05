@@ -1,5 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import { closeContext, createContext, createRedis } from './context';
+import { withUser } from './db';
 import { env } from './env';
 import { purgeTrash } from './library/trash';
 import { processAnalyze, type AnalyzeJob } from './people/analyze';
@@ -37,12 +38,21 @@ const analyze = new Worker<AnalyzeJob>(QUEUE.analyze, async (job) => processAnal
   connection,
   concurrency: context.env.ANALYZE_CONCURRENCY,
 });
-analyze.on('failed', (job, error) =>
+analyze.on('failed', (job, error) => {
   context.logger.error(
     { assetId: job?.data.assetId, attempts: job?.attemptsMade, err: error },
     'analyze failed',
-  ),
-);
+  );
+  // Out of attempts (e.g. the ML service was down): say so on the photo, so it isn't left out
+  // silently. `analyze-backfill` queues it again.
+  if (job && job.attemptsMade >= (job.opts.attempts ?? 1))
+    withUser(context.db, job.data.userId, (tx) =>
+      tx.asset.updateMany({
+        where: { id: job.data.assetId, analyzedAt: null },
+        data: { analysisError: `gave up after ${job.attemptsMade} tries: ${error.message}`.slice(0, 500) },
+      }),
+    ).catch((err: unknown) => context.logger.error({ err }, 'could not record the analyze failure'));
+});
 
 // ffmpeg uses every core already; one video at a time keeps the computer usable.
 const transcode = new Worker<TranscodeJob>(
