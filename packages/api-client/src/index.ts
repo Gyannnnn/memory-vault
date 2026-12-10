@@ -13,6 +13,7 @@ import {
   tokenResponse,
   verifyAssetsResponse,
   type CreateUploadRequest,
+  type ExportFinishedRequest,
   type Origin,
   type PendingOriginalsQuery,
   type PendingWork,
@@ -231,6 +232,10 @@ export function createApiClient(options: ApiClientOptions) {
     async downloadUrl(assetId: string): Promise<string> {
       const detail = (await authed('GET', `/v1/assets/${assetId}`, null)) as { downloadUrl: string };
       return detail.downloadUrl;
+    },
+    /** Records a finished export, shown in Settings › Backup & recovery. */
+    async exportFinished(record: ExportFinishedRequest): Promise<void> {
+      await authed('POST', '/v1/continuity/exports', null, record);
     },
     processingStatus(ids: string[], work: PendingWork = 'processing') {
       return authed('POST', '/v1/processing/status', processingStatusResponse, { ids, for: work });

@@ -3,6 +3,8 @@ import { newId, type Db, type Prisma, type Tx } from '../db';
 export interface RequestMeta {
   ip?: string | undefined;
   userAgent?: string | undefined;
+  /** Set when someone with emergency access did it: the log names them. */
+  emergencyContactId?: string | null | undefined;
 }
 
 export type AuditType =
@@ -27,12 +29,32 @@ export type AuditType =
   | 'share.downloaded'
   | 'download.zip'
   | 'download.original'
-  | 'export.started';
+  | 'export.started'
+  | 'export.finished'
+  | 'continuity.kit_made'
+  | 'continuity.drill_completed'
+  | 'emergency.contact_added'
+  | 'emergency.contact_changed'
+  | 'emergency.contact_removed'
+  | 'emergency.code_changed'
+  | 'emergency.requested'
+  | 'emergency.allowed'
+  | 'emergency.denied'
+  | 'emergency.ended';
 
 export async function audit(
   db: Db | Tx,
   event: { userId?: string | null; type: AuditType; meta?: RequestMeta; metadata?: Prisma.InputJsonObject },
 ): Promise<void> {
+  let metadata = event.metadata ?? {};
+  const contactId = event.meta?.emergencyContactId;
+  if (contactId) {
+    const contact = await db.emergencyContact.findUnique({
+      where: { id: contactId },
+      select: { name: true },
+    });
+    metadata = { ...metadata, emergency: { contactId, contactName: contact?.name ?? null } };
+  }
   await db.auditEvent.create({
     data: {
       id: newId(),
@@ -40,7 +62,7 @@ export async function audit(
       type: event.type,
       ipAddress: event.meta?.ip ?? null,
       userAgent: event.meta?.userAgent?.slice(0, 500) ?? null,
-      metadata: event.metadata ?? {},
+      metadata,
     },
   });
 }

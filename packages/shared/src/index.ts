@@ -16,4 +16,6 @@ export * from './api/people';
 export * from './api/processing';
 export * from './api/downloads';
 export * from './api/export';
+export * from './api/continuity';
+export * from './export-layout';
 export * from './time';

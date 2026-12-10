@@ -251,16 +251,20 @@ export function libraryRoutes(ctx: AppContext): Router {
     response.json(await browse.onThisDay(authOf(request).userId, date));
   });
 
+  router.get('/export/summary', async (request, response) => {
+    response.json(await exports.summary(authOf(request).userId));
+  });
+
   router.get('/export', async (request, response) => {
-    const { cursor, limit } = parse(exportPageQuery, request.query);
+    const { cursor, limit, sample } = parse(exportPageQuery, request.query);
     const { userId } = authOf(request);
-    const page = await exports.page(userId, cursor, limit);
+    const page = await exports.page(userId, cursor, limit, sample);
     if (!cursor)
       await audit(ctx.db, {
         userId,
         type: 'export.started',
         meta: requestMeta(request),
-        metadata: { files: page.total, bytes: page.totalBytes },
+        metadata: { files: page.total, bytes: page.totalBytes, ...(sample ? { sample: true } : {}) },
       });
     response.json(page);
   });

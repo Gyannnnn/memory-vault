@@ -24,6 +24,8 @@ export interface Jobs {
   purge(userId: string): Promise<void>;
   /** Faces and text in a photo, with the local ML service. */
   analyze(job: AnalyzeJob): Promise<void>;
+  /** The automatic checks of a restore drill the owner started. */
+  drill(userId: string, drillId: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -94,6 +96,13 @@ export function createJobs(connection: Redis): Jobs {
         removeOnComplete: 1000,
         removeOnFail: false,
       });
+    },
+    async drill(userId, drillId) {
+      await maintenance.add(
+        'restore-drill',
+        { userId, drillId },
+        { jobId: `restore-drill-${drillId}`, attempts: 1, removeOnComplete: 100, removeOnFail: 100 },
+      );
     },
     async close() {
       await Promise.all([ingest.close(), transcode.close(), maintenance.close(), analyze.close()]);

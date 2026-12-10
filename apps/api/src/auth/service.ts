@@ -6,10 +6,17 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
-import type { SessionSummary, TokenResponse } from '@memory-vault/shared';
+import type { AccessInfo, EmergencyWaiting, SessionSummary, TokenResponse } from '@memory-vault/shared';
 import type { AppContext } from '../context';
 import { newId, type Db } from '../db';
 import { badRequest, conflict, forbidden, HttpError, notFound, unauthorized } from '../http/errors';
+import {
+  askAgainAt,
+  emergencyCodeHash,
+  normalizeEmergencyCode,
+  opensAfter,
+  requestState,
+} from '../continuity/emergency-state';
 import { audit, type RequestMeta } from './audit';
 import { consume, reset } from './rate-limits';
 import {
@@ -34,7 +41,7 @@ const CHALLENGE_SECONDS = 300;
 const DAY = 24 * 60 * 60 * 1000;
 
 type AuthContext = Pick<AppContext, 'db' | 'redis' | 'keys' | 'env' | 'limits'>;
-type AuthMethod = 'password+totp' | 'recovery-code' | 'passkey';
+type AuthMethod = 'password+totp' | 'recovery-code' | 'passkey' | 'emergency';
 
 interface StoredChallenge {
   challenge: string;
@@ -241,6 +248,7 @@ export class AuthService {
     deviceName: string,
     method: AuthMethod,
     meta: RequestMeta,
+    emergency?: { contactId: string; contactName: string },
   ): Promise<TokenResponse> {
     const user = await this.db.user.findUniqueOrThrow({ where: { id: userId } });
     const sessionId = newId();
@@ -256,14 +264,29 @@ export class AuthService {
           ipAddress: meta.ip ?? null,
           authMethod: method,
           expiresAt: new Date(Date.now() + SESSION_MAX_DAYS * DAY),
+          emergencyContactId: emergency?.contactId ?? null,
         },
       });
       await tx.refreshToken.create({
         data: { hash: sha256Hex(refreshToken), sessionId, expiresAt: refreshTokenExpiresAt },
       });
-      await audit(tx, { userId, type: 'auth.login', meta, metadata: { method, sessionId, deviceName } });
+      await audit(tx, {
+        userId,
+        type: 'auth.login',
+        meta,
+        metadata: {
+          method,
+          sessionId,
+          deviceName,
+          ...(emergency ? { contactName: emergency.contactName } : {}),
+        },
+      });
     });
-    const access = await signAccessToken(this.ctx.keys, { userId, sessionId });
+    const access = await signAccessToken(this.ctx.keys, {
+      userId,
+      sessionId,
+      emergencyContactId: emergency?.contactId ?? null,
+    });
     return {
       accessToken: access.token,
       accessTokenExpiresAt: access.expiresAt.toISOString(),
@@ -314,6 +337,10 @@ export class AuthService {
     if (session.revokedAt || session.expiresAt <= now || session.user.status !== 'active') {
       throw unauthorized('Sign in again');
     }
+    if (session.emergencyContactId && !(await this.emergencyOpen(session.emergencyContactId, now))) {
+      await this.revokeSession(session.userId, session.id, 'emergency_access_closed');
+      throw unauthorized('Emergency access has ended');
+    }
     const next = randomToken();
     const nextExpiresAt = new Date(
       Math.min(now.getTime() + REFRESH_TOKEN_DAYS * DAY, session.expiresAt.getTime()),
@@ -327,7 +354,11 @@ export class AuthService {
         data: { lastUsedAt: now, ipAddress: meta.ip ?? session.ipAddress },
       }),
     ]);
-    const access = await signAccessToken(this.ctx.keys, { userId: session.userId, sessionId: session.id });
+    const access = await signAccessToken(this.ctx.keys, {
+      userId: session.userId,
+      sessionId: session.id,
+      emergencyContactId: session.emergencyContactId,
+    });
     const response: TokenResponse = {
       accessToken: access.token,
       accessTokenExpiresAt: access.expiresAt.toISOString(),
@@ -378,7 +409,11 @@ export class AuthService {
   }
 
   /** The signed-in account and the state of its sign-in methods, for the web app's shell and security page. */
-  async me(userId: string) {
+  async me(userId: string, emergencyContactId: string | null = null) {
+    const contact = emergencyContactId
+      ? await this.db.emergencyContact.findFirst({ where: { id: emergencyContactId, userId } })
+      : null;
+    if (emergencyContactId && !contact) throw unauthorized('Emergency access has ended');
     const user = await this.db.user.findUniqueOrThrow({
       where: { id: userId },
       include: {
@@ -395,6 +430,9 @@ export class AuthService {
       totpEnrolledAt: (user.totp?.confirmedAt ?? user.totp?.createdAt)?.toISOString() ?? null,
       passkeyCount: user._count.passkeys,
       recoveryCodesLeft: user._count.recoveryCodes,
+      access: (contact
+        ? { kind: 'emergency', contactName: contact.name, ownerName: user.displayName }
+        : { kind: 'owner' }) satisfies AccessInfo as AccessInfo,
     };
   }
 
@@ -411,6 +449,99 @@ export class AuthService {
       lastUsedAt: session.lastUsedAt.toISOString(),
       current: session.id === currentSessionId,
     }));
+  }
+
+  // ─── Emergency access ───────────────────────────────────────────────────────
+
+  /** A request from this contact that is open now: its date came, or the owner allowed it early. */
+  private async emergencyOpen(contactId: string, now = new Date()): Promise<boolean> {
+    const latest = await this.db.emergencyRequest.findFirst({
+      where: { contactId },
+      orderBy: { requestedAt: 'desc' },
+    });
+    return latest !== null && requestState(latest, now) === 'open';
+  }
+
+  /**
+   * Someone the owner trusted, with their emergency code. The first time, this asks for access:
+   * it opens after the contact's waiting period unless the owner says no (they see the request
+   * in the app). Once open, the code signs them in, view-only. After a "no", the same code can
+   * ask again only after one more waiting period.
+   */
+  async emergencyLogin(
+    input: { code: string; deviceName: string },
+    meta: RequestMeta,
+  ): Promise<
+    { kind: 'session'; tokens: TokenResponse } | { kind: 'waiting' | 'declined'; info: EmergencyWaiting }
+  > {
+    await consume(this.ctx.limits.emergencyByIp, meta.ip ?? 'unknown');
+    const normalized = normalizeEmergencyCode(input.code);
+    const contact = normalized
+      ? await this.db.emergencyContact.findUnique({
+          where: { codeHash: emergencyCodeHash(normalized) },
+          include: { user: { select: { id: true, displayName: true, status: true } } },
+        })
+      : null;
+    if (!contact || contact.user.status !== 'active') throw unauthorized('That code is not valid');
+
+    const now = new Date();
+    const latest = await this.db.emergencyRequest.findFirst({
+      where: { contactId: contact.id },
+      orderBy: { requestedAt: 'desc' },
+    });
+    const info = (request: { requestedAt: Date }, at: Date, status: EmergencyWaiting['status']) => ({
+      status,
+      ownerName: contact.user.displayName,
+      contactName: contact.name,
+      requestedAt: request.requestedAt.toISOString(),
+      opensAt: at.toISOString(),
+    });
+
+    if (latest) {
+      const state = requestState(latest, now);
+      if (state === 'open') {
+        const tokens = await this.issueSession(
+          contact.userId,
+          `Emergency access · ${contact.name}`,
+          'emergency',
+          meta,
+          { contactId: contact.id, contactName: contact.name },
+        );
+        return { kind: 'session', tokens };
+      }
+      if (state === 'waiting') return { kind: 'waiting', info: info(latest, latest.opensAt, 'waiting') };
+      const again = askAgainAt(latest, contact.waitDays)!;
+      if (again > now) return { kind: 'declined', info: info(latest, again, 'declined') };
+    }
+
+    const request = await this.db.emergencyRequest.create({
+      data: {
+        id: newId(),
+        userId: contact.userId,
+        contactId: contact.id,
+        requestedAt: now,
+        opensAt: opensAfter(now, contact.waitDays),
+        ipAddress: meta.ip ?? null,
+        userAgent: meta.userAgent?.slice(0, 500) ?? null,
+      },
+    });
+    await audit(this.db, {
+      userId: contact.userId,
+      type: 'emergency.requested',
+      meta,
+      metadata: { contactName: contact.name, opensAt: request.opensAt.toISOString() },
+    });
+    return { kind: 'waiting', info: info(request, request.opensAt, 'waiting') };
+  }
+
+  /** Signs out every session opened with this contact's code. */
+  async revokeEmergencySessions(userId: string, contactId: string, reason: string): Promise<number> {
+    const sessions = await this.db.session.findMany({
+      where: { userId, emergencyContactId: contactId, revokedAt: null },
+      select: { id: true },
+    });
+    for (const session of sessions) await this.revokeSession(userId, session.id, reason);
+    return sessions.length;
   }
 
   // ─── Passkeys ──────────────────────────────────────────────────────────────

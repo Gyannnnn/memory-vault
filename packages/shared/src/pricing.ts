@@ -14,7 +14,25 @@ export const s3Pricing = {
   },
 } as const;
 
+/**
+ * Downloading from S3 to the internet, ap-south-1, from the AWS public price list (offer
+ * AWSDataTransfer, published 2026-11-19, fetched 2026-12-05). The first 100 GB a month,
+ * across the account, are free.
+ */
+export const dataTransferPricing = {
+  region: 'ap-south-1',
+  fetchedOn: '2026-12-05',
+  freeGbPerMonth: 100,
+  outPerGb: 0.1093,
+} as const;
+
 const GB = 1024 ** 3;
+
+/** What downloading this much costs, if nothing else was downloaded this month. */
+export function estimateDownloadCost(bytes: number): number {
+  const gb = bytes / GB;
+  return Math.max(0, gb - dataTransferPricing.freeGbPerMonth) * dataTransferPricing.outPerGb;
+}
 
 export interface StorageCostEstimate {
   firstMonth: number;

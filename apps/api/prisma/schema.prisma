@@ -55,6 +55,9 @@ model User {
   settings            UserSettings?
   faceRejections      FaceRejection[]
   personNotSame       PersonNotSame[]
+  restoreDrills       RestoreDrill[]
+  emergencyContacts   EmergencyContact[]
+  emergencyRequests   EmergencyRequest[]
 
   @@map("users")
 }
@@ -111,21 +114,25 @@ model Passkey {
 }
 
 model Session {
-  id            String         @id @db.Uuid
-  userId        String         @map("user_id") @db.Uuid
-  deviceName    String         @map("device_name")
-  userAgent     String?        @map("user_agent")
-  ipAddress     String?        @map("ip_address")
-  authMethod    String         @map("auth_method")
-  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  lastUsedAt    DateTime       @default(now()) @map("last_used_at") @db.Timestamptz(3)
-  expiresAt     DateTime       @map("expires_at") @db.Timestamptz(3)
-  revokedAt     DateTime?      @map("revoked_at") @db.Timestamptz(3)
-  revokedReason String?        @map("revoked_reason")
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  refreshTokens RefreshToken[]
+  id                 String            @id @db.Uuid
+  userId             String            @map("user_id") @db.Uuid
+  deviceName         String            @map("device_name")
+  userAgent          String?           @map("user_agent")
+  ipAddress          String?           @map("ip_address")
+  authMethod         String            @map("auth_method")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt         DateTime          @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  expiresAt          DateTime          @map("expires_at") @db.Timestamptz(3)
+  revokedAt          DateTime?         @map("revoked_at") @db.Timestamptz(3)
+  revokedReason      String?           @map("revoked_reason")
+  /// Opened with this contact's emergency code: view-only.
+  emergencyContactId String?           @map("emergency_contact_id") @db.Uuid
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emergencyContact   EmergencyContact? @relation(fields: [emergencyContactId], references: [id], onDelete: Cascade)
+  refreshTokens      RefreshToken[]
 
   @@index([userId])
+  @@index([emergencyContactId])
   @@map("sessions")
 }
 
@@ -579,12 +586,75 @@ model PersonNotSame {
 
 /// Per-person settings. Row-level security like the library tables.
 model UserSettings {
-  userId      String   @id @map("user_id") @db.Uuid
+  userId            String    @id @map("user_id") @db.Uuid
   /// Where trips are measured from; null: the place with the most photos.
-  homePlaceId Int?     @map("home_place_id")
-  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  homePlace   Place?   @relation(fields: [homePlaceId], references: [id], onDelete: SetNull)
+  homePlaceId       Int?      @map("home_place_id")
+  /// When an emergency kit was last made; no secret is kept.
+  kitMadeAt         DateTime? @map("kit_made_at") @db.Timestamptz(3)
+  /// "Not now" on the restore-drill reminder.
+  drillSnoozedUntil DateTime? @map("drill_snoozed_until") @db.Timestamptz(3)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  homePlace         Place?    @relation(fields: [homePlaceId], references: [id], onDelete: SetNull)
 
   @@map("user_settings")
+}
+
+/// A restore drill: automatic checks of the backups, then the owner's own steps.
+/// Row-level security like the library tables.
+model RestoreDrill {
+  id          String    @id @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  startedAt   DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  /// When the automatic checks finished.
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(3)
+  /// running | passed | warnings | failed
+  status      String    @default("running")
+  checks      Json      @default("[]")
+  /// The owner's own steps (kit, sample export).
+  confirmed   Json?
+  /// When the owner finished the drill; the next one is due a year later.
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt(sort: Desc)])
+  @@map("restore_drills")
+}
+
+/// Someone the owner trusts to see the vault if something happens to them.
+/// Looked up by the SHA-256 of their code before anyone is signed in (no row-level security).
+model EmergencyContact {
+  id         String             @id @db.Uuid
+  userId     String             @map("user_id") @db.Uuid
+  name       String
+  codeHash   String             @unique @map("code_hash")
+  waitDays   Int                @default(7) @map("wait_days")
+  codeMadeAt DateTime           @default(now()) @map("code_made_at") @db.Timestamptz(3)
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requests   EmergencyRequest[]
+  sessions   Session[]
+
+  @@index([userId])
+  @@map("emergency_contacts")
+}
+
+/// A contact asking for access: it opens at opensAt (or when allowed early) unless denied.
+model EmergencyRequest {
+  id          String           @id @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  contactId   String           @map("contact_id") @db.Uuid
+  requestedAt DateTime         @default(now()) @map("requested_at") @db.Timestamptz(3)
+  opensAt     DateTime         @map("opens_at") @db.Timestamptz(3)
+  allowedAt   DateTime?        @map("allowed_at") @db.Timestamptz(3)
+  deniedAt    DateTime?        @map("denied_at") @db.Timestamptz(3)
+  endedAt     DateTime?        @map("ended_at") @db.Timestamptz(3)
+  ipAddress   String?          @map("ip_address")
+  userAgent   String?          @map("user_agent")
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contact     EmergencyContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([contactId, requestedAt(sort: Desc)])
+  @@index([userId])
+  @@map("emergency_requests")
 }

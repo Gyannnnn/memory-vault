@@ -4,11 +4,12 @@ import { pinoHttp } from 'pino-http';
 import { ActivityService } from '../activity/activity';
 import { authRoutes } from '../auth/routes';
 import type { AppContext } from '../context';
+import { continuityRoutes } from '../continuity/routes';
 import { downloadRoutes } from '../downloads/routes';
 import { libraryRoutes } from '../library/routes';
 import { publicShareRoutes, shareRoutes } from '../sharing/routes';
 import { uploadRoutes } from '../uploads/routes';
-import { authOf, requireAuth } from './auth-middleware';
+import { ownerOf, requireAuth } from './auth-middleware';
 import { activityQuery } from '@memory-vault/shared';
 import { errorHandler, notFound, parse } from './errors';
 
@@ -30,7 +31,7 @@ export function createApp(ctx: AppContext): Express {
 
   const signedIn = requireAuth(ctx);
   app.get('/v1/me', signedIn, async (request, response) => {
-    const user = await ctx.db.user.findUniqueOrThrow({ where: { id: authOf(request).userId } });
+    const user = await ctx.db.user.findUniqueOrThrow({ where: { id: ownerOf(request).userId } });
     response.json({
       id: user.id,
       email: user.email,
@@ -42,10 +43,11 @@ export function createApp(ctx: AppContext): Express {
   app.use('/v1/uploads', signedIn, uploadRoutes(ctx));
   app.use('/v1/downloads', signedIn, downloadRoutes(ctx));
   app.use('/v1/shares', signedIn, shareRoutes(ctx));
+  app.use('/v1/continuity', signedIn, continuityRoutes(ctx));
   const activity = new ActivityService(ctx);
   app.get('/v1/activity', signedIn, async (request, response) => {
     const { group, cursor, limit } = parse(activityQuery, request.query);
-    response.json(await activity.page(authOf(request).userId, group, cursor, limit));
+    response.json(await activity.page(ownerOf(request).userId, group, cursor, limit));
   });
   app.use('/v1', signedIn, libraryRoutes(ctx));
 

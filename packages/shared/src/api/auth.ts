@@ -95,6 +95,11 @@ export const meResponse = z.object({
   totpEnrolledAt: z.iso.datetime().nullable(),
   passkeyCount: z.number().int(),
   recoveryCodesLeft: z.number().int(),
+  /** The owner, or someone they trusted signed in with an emergency code (view-only). */
+  access: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('owner') }),
+    z.object({ kind: z.literal('emergency'), contactName: z.string(), ownerName: z.string() }),
+  ]),
 });
 
 export const passkeySummary = z.object({

@@ -2,6 +2,7 @@ import { Queue, Worker } from 'bullmq';
 import { closeContext, createContext, createRedis } from './context';
 import { withUser } from './db';
 import { env } from './env';
+import { runRestoreDrill } from './continuity/drill';
 import { purgeTrash } from './library/trash';
 import { processAnalyze, type AnalyzeJob } from './people/analyze';
 import { clusterPeople } from './people/cluster';
@@ -98,6 +99,10 @@ const maintenance = new Worker(
         const results = [];
         for (const user of users) results.push(await refreshTrips(context, user.id));
         return results;
+      }
+      case 'restore-drill': {
+        const { userId, drillId } = job.data as { userId: string; drillId: string };
+        return runRestoreDrill(context, userId, drillId);
       }
       case 'trash-purge': {
         // Scheduled: everyone's Trash; "Delete now": that user's.

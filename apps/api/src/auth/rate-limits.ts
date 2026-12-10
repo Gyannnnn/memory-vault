@@ -24,6 +24,10 @@ export function createRateLimits(redis: Redis, prefix = 'rl') {
     shareUnlock: limiter('share-unlock', 10, 15 * 60, 15 * 60),
     /** Everything a visitor asks of share links, per address. */
     shareByIp: limiter('share-ip', 600, 60),
+    /** Emergency codes tried (or checked again while waiting), per address. */
+    emergencyByIp: limiter('emergency-ip', 10, 60 * 60, 60 * 60),
+    /** Recovery codes checked during a restore drill (not used up), per account. */
+    recoveryCheckByUser: limiter('recovery-check', 5, 15 * 60, 15 * 60),
   };
 }
 

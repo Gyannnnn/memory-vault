@@ -1,3 +1,4 @@
+import type { S3Client } from '@aws-sdk/client-s3';
 import type { Express } from 'express';
 import request from 'supertest';
 import { AuthService } from '../src/auth/service';
@@ -7,6 +8,7 @@ import { createDb, type Db } from '../src/db';
 import { env, resetEnvForTests } from '../src/env';
 import { createApp } from '../src/http/app';
 import type { AnalyzeJob } from '../src/people/analyze';
+import { createS3Client } from '../src/storage/aws';
 import type { IngestJob, Jobs, TranscodeJob } from '../src/workers/queues';
 
 export const PASSWORD = 'correct horse battery staple';
@@ -35,6 +37,11 @@ export class FakeJobs implements Jobs {
   readonly analyzed: AnalyzeJob[] = [];
   analyze(job: AnalyzeJob): Promise<void> {
     this.analyzed.push(job);
+    return Promise.resolve();
+  }
+  readonly drills: { userId: string; drillId: string }[] = [];
+  drill(userId: string, drillId: string): Promise<void> {
+    this.drills.push({ userId, drillId });
     return Promise.resolve();
   }
   close(): Promise<void> {
@@ -132,3 +139,23 @@ export async function signIn(harness: Harness, email: string, totpSecret: string
 }
 
 export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+/**
+ * An S3 client that, like the real bucket with Object Lock, refuses a PutObject without a
+ * checksum (the test S3 server has no Object Lock).
+ */
+export function createLockedS3(): S3Client {
+  const s3 = createS3Client(env());
+  s3.middlewareStack.add(
+    (next, context) => (args) => {
+      const input = args.input as { ChecksumSHA256?: string; ContentMD5?: string };
+      if (context.commandName === 'PutObjectCommand' && !input.ChecksumSHA256 && !input.ContentMD5)
+        throw new Error(
+          'Content-MD5 OR x-amz-checksum- HTTP header is required for Put Object requests with Object Lock parameters',
+        );
+      return next(args);
+    },
+    { step: 'initialize', name: 'objectLockNeedsChecksum' },
+  );
+  return s3;
+}

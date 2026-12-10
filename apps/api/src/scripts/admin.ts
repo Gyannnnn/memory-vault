@@ -4,8 +4,9 @@ import { Command } from 'commander';
 import qrcode from 'qrcode-terminal';
 import { emailSchema, passwordSchema } from '@memory-vault/shared';
 import { AuthService } from '../auth/service';
+import { runRestoreDrill, pendingChecks } from '../continuity/drill';
 import { closeContext, createContext, createRedis } from '../context';
-import { createDb, Prisma } from '../db';
+import { createDb, newId, Prisma, withUser } from '../db';
 import { env } from '../env';
 import { geocodeAllAssets, parsePlaces, readGeonames, savePlaces } from '../places/geonames';
 import { runCatalogExport, runDatabaseBackup, runIntegrityCheck } from '../workers/maintenance';
@@ -377,6 +378,43 @@ program
             ? `Home: ${summary.home}. ${summary.trips.toLocaleString()} trips (${summary.created} new, ${summary.updated} updated, ${summary.removed} gone, ${summary.keptAsAlbums} kept as albums).`
             : 'No photos with a place yet, so no trips.',
         );
+      }
+    });
+  });
+
+program
+  .command('restore-drill')
+  .description(
+    "Run the restore drill's automatic checks now: restore last night's backup into a scratch database, read the catalogue, download sample originals, read the integrity report",
+  )
+  .action(async () => {
+    await withContext(async (context) => {
+      const users = await context.db.user.findMany({
+        where: { status: { not: 'deleted' } },
+        select: { id: true, email: true },
+      });
+      for (const user of users) {
+        const drillId = newId();
+        await withUser(context.db, user.id, (tx) =>
+          tx.restoreDrill.create({
+            data: {
+              id: drillId,
+              userId: user.id,
+              checks: pendingChecks() as unknown as Prisma.InputJsonArray,
+            },
+          }),
+        );
+        const status = await runRestoreDrill(context, user.id, drillId);
+        const drill = await withUser(context.db, user.id, (tx) =>
+          tx.restoreDrill.findUniqueOrThrow({ where: { id: drillId } }),
+        );
+        console.log(`${user.email}: ${status}`);
+        for (const check of drill.checks as { id: string; status: string; detail: string | null }[])
+          console.log(`  ${check.status.padEnd(7)} ${check.id}: ${check.detail ?? ''}`);
+        console.log(
+          "  Finish it in Settings › Backup & recovery › Restore drill to count it as this year's.",
+        );
+        if (status === 'failed') process.exitCode = 1;
       }
     });
   });

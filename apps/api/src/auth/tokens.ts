@@ -25,12 +25,23 @@ export async function loadTokenKeys(
   };
 }
 
+/** Who a request is from: the owner, or (with `emergencyContactId`) someone they trusted, view-only. */
+export interface AccessClaims {
+  userId: string;
+  sessionId: string;
+  emergencyContactId: string | null;
+}
+
 export async function signAccessToken(
   keys: TokenKeys,
-  claims: { userId: string; sessionId: string },
+  claims: { userId: string; sessionId: string; emergencyContactId?: string | null },
 ): Promise<{ token: string; expiresAt: Date }> {
   const expiresAt = new Date(Date.now() + ACCESS_TOKEN_SECONDS * 1000);
-  const token = await new SignJWT({ sid: claims.sessionId, typ: 'access' })
+  const token = await new SignJWT({
+    sid: claims.sessionId,
+    typ: 'access',
+    ...(claims.emergencyContactId ? { ecid: claims.emergencyContactId } : {}),
+  })
     .setProtectedHeader({ alg: 'EdDSA' })
     .setSubject(claims.userId)
     .setIssuer(keys.issuer)
@@ -41,10 +52,7 @@ export async function signAccessToken(
   return { token, expiresAt };
 }
 
-export async function verifyAccessToken(
-  keys: TokenKeys,
-  token: string,
-): Promise<{ userId: string; sessionId: string } | null> {
+export async function verifyAccessToken(keys: TokenKeys, token: string): Promise<AccessClaims | null> {
   try {
     const { payload } = await jwtVerify(token, keys.publicKey, {
       issuer: keys.issuer,
@@ -53,7 +61,8 @@ export async function verifyAccessToken(
     });
     if (payload.typ !== 'access' || typeof payload.sub !== 'string' || typeof payload.sid !== 'string')
       return null;
-    return { userId: payload.sub, sessionId: payload.sid };
+    if (payload.ecid !== undefined && typeof payload.ecid !== 'string') return null;
+    return { userId: payload.sub, sessionId: payload.sid, emergencyContactId: payload.ecid ?? null };
   } catch {
     return null;
   }

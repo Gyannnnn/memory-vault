@@ -5,7 +5,14 @@ import { ShareService } from '../sharing/shares';
 
 /** Which event types each filter shows. */
 const GROUPS: Record<Exclude<ActivityGroup, 'all'>, Prisma.AuditEventWhereInput> = {
-  signins: { OR: [{ type: { startsWith: 'auth.' } }, { type: 'user.created' }] },
+  signins: {
+    OR: [
+      { type: { startsWith: 'auth.' } },
+      { type: 'user.created' },
+      { type: { startsWith: 'emergency.' } },
+      { type: { startsWith: 'continuity.' } },
+    ],
+  },
   sharing: { type: { startsWith: 'share.' } },
   downloads: { OR: [{ type: { startsWith: 'download.' } }, { type: { startsWith: 'export.' } }] },
   deletions: { type: { startsWith: 'asset.' } },

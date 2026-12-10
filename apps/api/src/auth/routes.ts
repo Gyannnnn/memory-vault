@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   passkeyLoginVerifyRequest,
   passkeyRegisterVerifyRequest,
+  emergencyLoginRequest,
   passkeyRenameRequest,
   passwordLoginRequest,
   recoveryLoginRequest,
@@ -45,6 +46,25 @@ export function authRoutes(ctx: AppContext): Router {
     );
   });
 
+  // Someone the owner trusted, with their emergency code: asks for access, or signs in once it's open.
+  router.post('/emergency', async (request, response) => {
+    const result = await auth.emergencyLogin(
+      parse(emergencyLoginRequest, request.body),
+      requestMeta(request),
+    );
+    if (result.kind === 'session') {
+      response.json(result.tokens);
+      return;
+    }
+    if (result.kind === 'waiting') {
+      response.status(202).json(result.info);
+      return;
+    }
+    response.status(403).json({
+      error: { code: 'emergency_declined', message: 'Access was declined', details: result.info },
+    });
+  });
+
   router.post('/refresh', async (request, response) => {
     const { refreshToken } = parse(refreshRequest, request.body);
     response.json(await auth.refresh(refreshToken, requestMeta(request)));
@@ -57,7 +77,8 @@ export function authRoutes(ctx: AppContext): Router {
   });
 
   router.get('/me', signedIn, async (request, response) => {
-    response.json(await auth.me(authOf(request).userId));
+    const { userId, emergencyContactId } = authOf(request);
+    response.json(await auth.me(userId, emergencyContactId));
   });
 
   router.get('/sessions', signedIn, async (request, response) => {
