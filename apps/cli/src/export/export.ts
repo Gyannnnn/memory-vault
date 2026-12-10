@@ -15,54 +15,26 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { ExportItem, ExportPage } from '@memory-vault/shared';
-import { formatBytes, formatCount, formatDuration } from '@memory-vault/shared';
+import type { ExportFinishedRequest, ExportItem, ExportPage } from '@memory-vault/shared';
+import {
+  exportCatalogue,
+  exportPaths,
+  exportReadme,
+  fileTime,
+  formatBytes,
+  formatCount,
+  formatDuration,
+} from '@memory-vault/shared';
 import { LiveView, progressLine, RateMeter } from '../ui/live';
 import { interruptSignal, runPool } from '../ui/pool';
 
 /**
  * `vault export`: every original, back in the folders it came from, under its own name and
- * date, each checked against its SHA-256. Runs again to resume or to add what's new.
+ * date, each checked against its SHA-256. Runs again to resume or to add what's new. The
+ * layout (shared with the web app's export) is in `@memory-vault/shared`'s export-layout.
  */
 
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
-
-/** One path segment that works on Linux, macOS and Windows drives; null for "", "." and "..". */
-export function safeSegment(segment: string): string | null {
-  if (segment === '' || segment === '.' || segment === '..') return null;
-  const cleaned = [...segment]
-    .map((char) => (char.charCodeAt(0) < 32 || '<>:"\\|?*'.includes(char) ? '_' : char))
-    .join('')
-    .replace(/[. ]+$/, '');
-  if (!cleaned) return '_';
-  return WINDOWS_RESERVED.test(cleaned) ? `_${cleaned}` : cleaned;
-}
-
-/** Where a file goes: once per place it was found (source/path), or unsorted/ if it has none. */
-export function exportPaths(item: Pick<ExportItem, 'origins' | 'originalName' | 'sha256'>): string[] {
-  const paths = item.origins
-    .map((origin) => {
-      const segments = origin.path
-        .split('/')
-        .map(safeSegment)
-        .filter((part): part is string => part !== null);
-      const source = safeSegment(origin.sourceId.replace(':', '-'));
-      return segments.length && source ? [source, ...segments].join('/') : null;
-    })
-    .filter((path): path is string => path !== null);
-  const unique = [...new Set(paths)];
-  return unique.length ? unique : [`unsorted/${safeSegment(item.originalName) ?? item.sha256}`];
-}
-
-/** The date a file should carry: when it was last changed where it was found. */
-export function fileTime(
-  item: Pick<ExportItem, 'modifiedAt' | 'takenAt' | 'localAt'>,
-  originModifiedAt?: string | null,
-): Date {
-  const value = originModifiedAt ?? item.modifiedAt ?? item.takenAt ?? item.localAt;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? new Date() : date;
-}
+export { exportPaths, fileTime, safeSegment } from '@memory-vault/shared';
 
 export class ConflictError extends Error {}
 
@@ -168,29 +140,9 @@ function placeCopy(from: string, to: string): void {
 export interface ExportApi {
   exportPage(cursor?: string, limit?: number): Promise<ExportPage>;
   downloadUrl(assetId: string): Promise<string>;
+  /** Tells the vault a whole export finished, for Settings › Backup & recovery. */
+  exportFinished?(record: ExportFinishedRequest): Promise<void>;
 }
-
-const README = (count: number, bytes: number, when: string) => `Memory Vault export
-===================
-
-Made ${when}: ${count.toLocaleString()} files, ${formatBytes(bytes)}.
-
-Every original is here exactly as it was uploaded, byte for byte, in the folders it came
-from: one top-level folder per source (laptop-…, phone-…, web-…), then the same path the
-file had there. A file that was in several places appears in each (as hard links, so it
-takes the space of one). Files with no recorded place are in unsorted/. Each file carries
-its original modification date.
-
-catalogue.json lists every file with its SHA-256, size, capture time, place, camera and
-every path it was found at. To check a file by hand:
-
-  sha256sum "phone-s21fe/DCIM/Camera/IMG_1.jpg"
-
-and compare with its "sha256" in the catalogue.
-
-Running \`vault export <this folder>\` again resumes an interrupted export and adds anything
-new. Nothing here is changed or deleted by doing so.
-`;
 
 export async function runExport(
   directory: string,
@@ -275,12 +227,22 @@ export async function runExport(
 
   const stopped = interrupt.signal.aborted;
   if (!stopped) {
-    catalogue.sort((a, b) => a.localAt.localeCompare(b.localAt) || a.id.localeCompare(b.id));
+    writeFileSync(join(root, 'catalogue.json'), exportCatalogue(catalogue));
     writeFileSync(
-      join(root, 'catalogue.json'),
-      `${JSON.stringify({ exportedAt: new Date().toISOString(), files: catalogue }, null, 1)}\n`,
+      join(root, 'README.txt'),
+      exportReadme({ files: catalogue.length, bytes: totalBytes, when: new Date(), method: 'cli' }),
     );
-    writeFileSync(join(root, 'README.txt'), README(catalogue.length, totalBytes, new Date().toUTCString()));
+    // Recorded for the status card; an export that can't say so is still a good export.
+    await api
+      .exportFinished?.({
+        files: catalogue.length,
+        bytes: totalBytes,
+        failed: failures.length,
+        method: 'cli',
+        folder: root,
+        sample: false,
+      })
+      .catch(() => undefined);
   }
   const reportPath = join(root, 'export-problems.txt');
   if (failures.length > 0)
