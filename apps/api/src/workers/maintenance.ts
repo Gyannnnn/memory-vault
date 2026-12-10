@@ -49,7 +49,8 @@ export async function runIntegrityCheck(ctx: MaintenanceContext): Promise<Integr
     const objects = await listOriginals(ctx, userId);
     const assets = await withUser(ctx.db, userId, (tx) =>
       tx.asset.findMany({
-        where: { status: { in: ['verified', 'missing'] }, deletedAt: null },
+        // Trash included: its originals stay in S3 for 30 days, so they can be restored.
+        where: { status: { in: ['verified', 'missing'] } },
         select: { id: true, s3Key: true, sizeBytes: true, status: true },
       }),
     );
@@ -113,6 +114,8 @@ export async function runIntegrityCheck(ctx: MaintenanceContext): Promise<Integr
       Body: body,
       ContentType: 'application/json',
       StorageClass: 'INTELLIGENT_TIERING',
+      // Object Lock refuses a write without a checksum.
+      ChecksumSHA256: createHash('sha256').update(body).digest('base64'),
     }),
   );
   ctx.logger[report.healthy ? 'info' : 'error']({ healthy: report.healthy }, 'integrity check finished');

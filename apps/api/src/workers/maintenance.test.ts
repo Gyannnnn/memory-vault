@@ -2,7 +2,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { DeleteObjectCommand } from '@aws-sdk/client-s3';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { bearer, createHarness, signUp, type Harness, type SignedInUser } from '../../test/helpers';
+import {
+  bearer,
+  createHarness,
+  createLockedS3,
+  signUp,
+  type Harness,
+  type SignedInUser,
+} from '../../test/helpers';
 import { createDb, withUser } from '../db';
 import { env } from '../env';
 import { runCatalogExport, runIntegrityCheck } from './maintenance';
@@ -11,6 +18,8 @@ import { rebuildIndex } from './rebuild';
 let harness: Harness;
 let user: SignedInUser;
 const api = () => request(harness.app);
+/** Reports are written as to the real bucket, where Object Lock needs a checksum on every write. */
+const locked = () => ({ ...harness.ctx, s3: createLockedS3() });
 
 async function upload(content: Buffer, path: string, sourceId = 'laptop:test') {
   const created = await api()
@@ -57,14 +66,22 @@ describe('integrity check', () => {
   it('is healthy when database and S3 agree, and flags an object deleted behind its back', async () => {
     const assetId = await upload(randomBytes(500), 'Camera/a.jpg');
     await upload(randomBytes(600), 'Camera/b.jpg');
-    const healthy = await runIntegrityCheck(harness.ctx);
+    const trashed = await upload(randomBytes(400), 'Camera/c.jpg');
+    await api().post('/v1/assets/trash').set(bearer(user.accessToken)).send({ ids: [trashed] }).expect(200);
+    const healthy = await runIntegrityCheck(locked());
     expect(healthy.healthy).toBe(true);
+    // In Trash for 30 days, its original still in S3: checked like any other, not "unrecorded".
+    expect(healthy.users.find((entry) => entry.userId === user.userId)).toMatchObject({
+      assetsInDatabase: 3,
+      objectsInS3: 3,
+      unrecordedInS3: [],
+    });
 
     const asset = await withUser(harness.ctx.db, user.userId, (tx) =>
       tx.asset.findUniqueOrThrow({ where: { id: assetId } }),
     );
     await harness.ctx.s3.send(new DeleteObjectCommand({ Bucket: env().S3_BUCKET, Key: asset.s3Key }));
-    const broken = await runIntegrityCheck(harness.ctx);
+    const broken = await runIntegrityCheck(locked());
     expect(broken.healthy).toBe(false);
     const mine = broken.users.find((entry) => entry.userId === user.userId)!;
     expect(mine.missingInS3).toEqual([{ assetId, key: asset.s3Key }]);
@@ -81,7 +98,7 @@ describe('rebuild from S3 alone', () => {
     await upload(photo, 'Camera/IMG_1.jpg');
     await upload(photo, 'Trip/IMG_1.jpg');
     await upload(randomBytes(800), 'Camera/IMG_2.jpg', 'phone:test');
-    await runCatalogExport(harness.ctx);
+    await runCatalogExport(locked());
     const before = {
       assets: await count('asset'),
       origins: await count('assetOrigin'),

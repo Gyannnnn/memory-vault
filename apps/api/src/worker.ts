@@ -12,6 +12,7 @@ import { processIngest } from './workers/ingest';
 import { runCatalogExport, runDatabaseBackup, runIntegrityCheck } from './workers/maintenance';
 import { exiftool } from './workers/media-tools';
 import { createJobs, QUEUE, type IngestJob, type TranscodeJob } from './workers/queues';
+import { scheduleMaintenance } from './workers/schedule';
 import { consumeS3Events } from './workers/s3-events';
 import { processMotion } from './workers/motion';
 import { processTranscode } from './workers/transcode';
@@ -117,19 +118,9 @@ const maintenance = new Worker(
 );
 
 const schedule = new Queue(QUEUE.maintenance, { connection });
-await schedule.upsertJobScheduler('integrity-weekly', { pattern: '0 30 20 * * 6' }, { name: 'integrity' });
-await schedule.upsertJobScheduler('db-backup-daily', { pattern: '0 0 20 * * *' }, { name: 'db-backup' });
-await schedule.upsertJobScheduler('catalog-daily', { pattern: '0 30 21 * * *' }, { name: 'catalog-export' });
-// 03:30 in India, after the catalogue: items 30 days in Trash are deleted for good.
-await schedule.upsertJobScheduler('trash-purge-daily', { pattern: '0 0 22 * * *' }, { name: 'trash-purge' });
-// 04:00 in India: faces found during the day are grouped into people.
-await schedule.upsertJobScheduler(
-  'people-cluster-daily',
-  { pattern: '0 30 22 * * *' },
-  { name: 'people-cluster' },
-);
-// 04:15 in India: trips are found again from the day's photos.
-await schedule.upsertJobScheduler('trips-daily', { pattern: '0 45 22 * * *' }, { name: 'trips' });
+const caughtUp = await scheduleMaintenance(schedule);
+if (caughtUp.length)
+  context.logger.info({ jobs: caughtUp }, 'catching up on maintenance missed while the computer was off');
 
 const events = config.SQS_S3_EVENTS_QUEUE_URL
   ? consumeS3Events({ ...context, jobs }, createSqsClient(config), stop.signal)
