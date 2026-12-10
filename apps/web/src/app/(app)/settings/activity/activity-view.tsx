@@ -21,7 +21,7 @@ import { describe, deviceOf, type ActivityKind } from './describe';
 
 const FILTERS: { value: ActivityGroup; label: string }[] = [
   { value: 'all', label: 'All' },
-  { value: 'signins', label: 'Sign-ins' },
+  { value: 'signins', label: 'Sign-ins & access' },
   { value: 'sharing', label: 'Sharing' },
   { value: 'downloads', label: 'Downloads' },
   { value: 'deletions', label: 'Deletions' },
@@ -93,7 +93,7 @@ export function ActivityView() {
           Activity
         </h2>
         <p className="mt-1 text-sm text-ink-muted">
-          Sign-ins, links, downloads and deletions on your account, newest first.
+          Sign-ins, emergency access, links, downloads and deletions on your account, newest first.
         </p>
 
         <div role="group" aria-label="Show" className="mt-5 flex flex-wrap gap-2">

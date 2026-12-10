@@ -25,6 +25,7 @@ import { toast } from 'sonner';
 import { sectionsByMonth } from '@/components/media/sections';
 import { VirtualGallery } from '@/components/media/virtual-gallery';
 import { PageHeader } from '@/components/page-header';
+import { useAccess } from '@/components/access/access';
 import { SelectionProvider } from '@/components/selection/selection';
 import { BarAction, SelectionBar } from '@/components/selection/selection-bar';
 import {
@@ -65,6 +66,8 @@ export function PersonView({ personId }: { personId: string }) {
   const viewer = usePhotoParam();
   const dialogs = usePersonDialogs();
   const { toggleFavorite, toggleHidden } = usePersonToggles();
+  // Emergency access (view only) sees who they are, and can't change it.
+  const { canEdit } = useAccess();
 
   const person = useQuery(libraryQueries.person(personId));
   const results = useInfiniteQuery(libraryQueries.search({ person: personId, limit: 300 }));
@@ -115,7 +118,8 @@ export function PersonView({ personId }: { personId: string }) {
           </>
         }
         actions={
-          data && (
+          data &&
+          canEdit && (
             <>
               <Button
                 variant="ghost"
@@ -162,6 +166,7 @@ export function PersonView({ personId }: { personId: string }) {
       {data ? (
         <Profile
           person={data}
+          editable={canEdit}
           onCover={() => dialogs.show('cover', data)}
           onRelationships={() => dialogs.show('relationships', data)}
         />
@@ -175,7 +180,7 @@ export function PersonView({ personId }: { personId: string }) {
         </div>
       )}
 
-      {data && <Suggestions person={data} />}
+      {data && canEdit && <Suggestions person={data} />}
 
       <div className="px-4 pt-2 pb-16 sm:px-8">
         {results.isPending ? (
@@ -238,31 +243,36 @@ export function PersonView({ personId }: { personId: string }) {
 /** Their face (tap to change it), how many photos over which years, and who they are to you. */
 function Profile({
   person,
+  editable,
   onCover,
   onRelationships,
 }: {
   person: PersonSummary;
+  editable: boolean;
   onCover: () => void;
   onRelationships: () => void;
 }) {
   const span = years(person.span);
   return (
     <section aria-label="About them" className="flex items-center gap-4 px-4 pt-5 pb-2 sm:gap-5 sm:px-8">
-      <button
-        type="button"
-        onClick={onCover}
-        aria-label={`Choose a cover for ${displayName(person)}`}
-        className="group relative shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
-      >
-        <FaceThumb
-          crop={person.cover}
-          eager
-          className="size-16 transition-[filter] duration-(--duration-hover) group-hover:brightness-90 sm:size-20"
-        />
-        <span className="absolute -right-0.5 -bottom-0.5 grid size-7 place-items-center rounded-full border bg-surface text-ink-muted shadow-sm transition-colors group-hover:text-ink">
-          <ImageUp className="size-3.5" aria-hidden="true" />
-        </span>
-      </button>
+      {!editable && <FaceThumb crop={person.cover} eager className="size-16 shrink-0 sm:size-20" />}
+      {editable && (
+        <button
+          type="button"
+          onClick={onCover}
+          aria-label={`Choose a cover for ${displayName(person)}`}
+          className="group relative shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
+        >
+          <FaceThumb
+            crop={person.cover}
+            eager
+            className="size-16 transition-[filter] duration-(--duration-hover) group-hover:brightness-90 sm:size-20"
+          />
+          <span className="absolute -right-0.5 -bottom-0.5 grid size-7 place-items-center rounded-full border bg-surface text-ink-muted shadow-sm transition-colors group-hover:text-ink">
+            <ImageUp className="size-3.5" aria-hidden="true" />
+          </span>
+        </button>
+      )}
       <div className="min-w-0 flex-1">
         <p className="text-sm text-ink-muted tabular-nums">
           {[photos(person.count), span].filter(Boolean).join(' · ')}
@@ -281,24 +291,26 @@ function Profile({
               {relationship}
             </li>
           ))}
-          <li>
-            <button
-              type="button"
-              onClick={onRelationships}
-              className="inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-border-strong px-3 text-sm text-ink-muted transition-colors hover:border-ink/40 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            >
-              {person.relationships.length ? (
-                <>
-                  <Pencil className="size-3.5" aria-hidden="true" /> Edit
-                  <span className="sr-only"> relationships</span>
-                </>
-              ) : (
-                <>
-                  <Plus className="size-3.5" aria-hidden="true" /> Add relationship
-                </>
-              )}
-            </button>
-          </li>
+          {editable && (
+            <li>
+              <button
+                type="button"
+                onClick={onRelationships}
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-border-strong px-3 text-sm text-ink-muted transition-colors hover:border-ink/40 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                {person.relationships.length ? (
+                  <>
+                    <Pencil className="size-3.5" aria-hidden="true" /> Edit
+                    <span className="sr-only"> relationships</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="size-3.5" aria-hidden="true" /> Add relationship
+                  </>
+                )}
+              </button>
+            </li>
+          )}
         </ul>
       </div>
     </section>

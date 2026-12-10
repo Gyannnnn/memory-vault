@@ -5,6 +5,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly details?: unknown,
   ) {
     super(message);
   }
@@ -33,19 +34,21 @@ async function send<T>(url: string, method: string, body: unknown, signOutOn401:
   }
   if (response.status === 204) return undefined as T;
   const payload = (await response.json().catch(() => null)) as {
-    error?: { code?: string; message?: string };
+    error?: { code?: string; message?: string; details?: unknown };
   } | null;
   if (!response.ok) {
     if (response.status === 401 && signOutOn401) {
       const next = `${window.location.pathname}${window.location.search}`;
+      // Emergency access that has ended goes back to its own page, not the owner's sign-in.
+      const emergency = document.querySelector('[data-access=emergency]') !== null;
       // A full page load, so nothing from the library stays in this tab's memory.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign(`/sign-in?next=${encodeURIComponent(next)}`);
+      window.location.assign(emergency ? '/emergency?ended' : `/sign-in?next=${encodeURIComponent(next)}`);
     }
     throw new ApiError(
       response.status,
       payload?.error?.code ?? 'http_error',
       payload?.error?.message ?? fallbackMessage(response.status),
+      payload?.error?.details,
     );
   }
   return payload as T;

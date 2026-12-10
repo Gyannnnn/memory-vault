@@ -27,6 +27,7 @@ import {
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { useAccess } from '@/components/access/access';
 import { AddToAlbumDialog } from '@/components/albums/add-to-album';
 import { ShareDialog } from '@/components/sharing/share-dialog';
 import { useTrash } from '@/components/trash/use-trash';
@@ -272,6 +273,7 @@ export function PhotoViewer({ items, currentId, onShow, onClose, onNearEdge }: P
   const [sharing, setSharing] = useState(false);
   const favourite = detail.data?.favorite ?? tile?.favorite ?? false;
   const inTrash = Boolean(detail.data?.trashedAt);
+  const { canEdit } = useAccess();
   const trashActions = useTrash();
   // To Trash: show the next photo (or the previous one at the end), or close.
   const moveToTrash = useCallback(() => {
@@ -325,8 +327,8 @@ export function PhotoViewer({ items, currentId, onShow, onClose, onNearEdge }: P
       else if (event.key === 'ArrowRight') go(next);
       else if (event.key === 'i') toggleInfo();
       else if (event.key === 'm' && hasMotion) toggleMotion();
-      else if (event.key === '.' && !inTrash) toggleFavourite();
-      else if (event.key === 'Delete' && !inTrash) moveToTrash();
+      else if (event.key === '.' && !inTrash && canEdit) toggleFavourite();
+      else if (event.key === 'Delete' && !inTrash && canEdit) moveToTrash();
       else if (event.key === '+' || event.key === '=') zoom.current?.zoom(1);
       else if (event.key === '-') zoom.current?.zoom(-1);
       else if (event.key === '0') zoom.current?.zoom(0);
@@ -335,7 +337,18 @@ export function PhotoViewer({ items, currentId, onShow, onClose, onNearEdge }: P
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go, previous, next, toggleInfo, hasMotion, toggleMotion, toggleFavourite, inTrash, moveToTrash]);
+  }, [
+    go,
+    previous,
+    next,
+    toggleInfo,
+    hasMotion,
+    toggleMotion,
+    toggleFavourite,
+    inTrash,
+    canEdit,
+    moveToTrash,
+  ]);
 
   const title = tile ? formatWallTime(tile.localAt) : 'Loading';
   const place = detail.data?.location?.place;
@@ -408,7 +421,7 @@ export function PhotoViewer({ items, currentId, onShow, onClose, onNearEdge }: P
                   </ToolbarButton>
                 </>
               )}
-              {inTrash ? (
+              {!canEdit ? null : inTrash ? (
                 <Button variant="outline" size="sm" onClick={restore} className="mx-1">
                   <RotateCcw aria-hidden="true" /> Restore
                 </Button>

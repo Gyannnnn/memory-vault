@@ -16,6 +16,7 @@ import { formatWallDays } from '@/lib/format';
 import { libraryQueries } from '@/lib/library';
 import { albums, trips } from '@/lib/organise';
 import { AlbumNameDialog } from './album-name-dialog';
+import { OwnerOnly } from '@/components/access/access';
 import { HomeDialog } from './home-dialog';
 
 const items = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'item' : 'items'}`;
@@ -73,9 +74,11 @@ export function AlbumsView() {
           count === undefined ? undefined : `${count.toLocaleString()} ${count === 1 ? 'album' : 'albums'}`
         }
         actions={
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus aria-hidden="true" /> New album
-          </Button>
+          <OwnerOnly>
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus aria-hidden="true" /> New album
+            </Button>
+          </OwnerOnly>
         }
       />
 
@@ -169,14 +172,16 @@ function Trips({ list }: { list: AlbumList }) {
         </h2>
         <p className="text-sm text-ink-muted">
           Home: <span className="text-ink">{home.place.name}</span>
-          <span aria-hidden="true"> · </span>
-          <button
-            type="button"
-            onClick={() => setChoosing(true)}
-            className="-my-2 min-h-11 rounded-sm font-medium text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus sm:min-h-0"
-          >
-            Change<span className="sr-only"> home</span>
-          </button>
+          <OwnerOnly>
+            <span aria-hidden="true"> · </span>
+            <button
+              type="button"
+              onClick={() => setChoosing(true)}
+              className="-my-2 min-h-11 rounded-sm font-medium text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus sm:min-h-0"
+            >
+              Change<span className="sr-only"> home</span>
+            </button>
+          </OwnerOnly>
         </p>
       </div>
       {list.trips.length > 0 ? (

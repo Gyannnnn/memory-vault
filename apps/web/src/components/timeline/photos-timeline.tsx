@@ -10,6 +10,7 @@ import { SelectionProvider } from '@/components/selection/selection';
 import { SelectionBar } from '@/components/selection/selection-bar';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { OwnerOnly } from '@/components/access/access';
 import { useUploads } from '@/components/upload/upload-provider';
 import { PhotoViewer } from '@/components/viewer/photo-viewer';
 import { usePhotoParam } from '@/components/viewer/use-photo-param';
@@ -144,9 +145,11 @@ export function PhotosTimeline() {
       <div className="px-4 py-24 text-center sm:px-8">
         <h2 className="text-lg font-medium">No photos yet</h2>
         <p className="mt-1.5 text-sm text-ink-muted">Photos and videos you upload appear here by date.</p>
-        <Button className="mt-6" onClick={() => uploads.setOpen(true)}>
-          <Upload aria-hidden="true" /> Upload photos
-        </Button>
+        <OwnerOnly>
+          <Button className="mt-6" onClick={() => uploads.setOpen(true)}>
+            <Upload aria-hidden="true" /> Upload photos
+          </Button>
+        </OwnerOnly>
       </div>
     );
   }

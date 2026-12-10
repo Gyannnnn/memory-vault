@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { BookPlus, Download, Heart, Loader2, Trash2, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { useAccess } from '@/components/access/access';
 import { AddToAlbumDialog } from '@/components/albums/add-to-album';
 import { useTrash } from '@/components/trash/use-trash';
 import { Button } from '@/components/ui/button';
@@ -71,6 +72,8 @@ const count = (value: number) => `${value.toLocaleString()} ${value === 1 ? 'ite
 export function SelectionBar({ actions }: { actions?: (selection: Selection) => ReactNode }) {
   const selection = useSelection();
   const queryClient = useQueryClient();
+  // Emergency access is view only: select to download, nothing else.
+  const { canEdit } = useAccess();
   const trash = useTrash();
   const { busy, download } = useZipDownload();
   const [adding, setAdding] = useState<string[] | null>(null);
@@ -104,19 +107,26 @@ export function SelectionBar({ actions }: { actions?: (selection: Selection) => 
           {ids.length.toLocaleString()}
           <span className="max-sm:sr-only"> selected</span>
         </p>
-        <BarAction label={allFavourite ? 'Remove from Favourites' : 'Add to Favourites'} onClick={favourite}>
-          <Heart className={allFavourite ? 'fill-current' : undefined} />
-        </BarAction>
-        <BarAction label="Add to album" onClick={() => setAdding(ids)}>
-          <BookPlus />
-        </BarAction>
-        {actions?.(selection)}
-        <BarAction
-          label="Move to Trash"
-          onClick={() => void trash.move(ids).then((moved) => moved && selection.clear())}
-        >
-          <Trash2 />
-        </BarAction>
+        {canEdit && (
+          <>
+            <BarAction
+              label={allFavourite ? 'Remove from Favourites' : 'Add to Favourites'}
+              onClick={favourite}
+            >
+              <Heart className={allFavourite ? 'fill-current' : undefined} />
+            </BarAction>
+            <BarAction label="Add to album" onClick={() => setAdding(ids)}>
+              <BookPlus />
+            </BarAction>
+            {actions?.(selection)}
+            <BarAction
+              label="Move to Trash"
+              onClick={() => void trash.move(ids).then((moved) => moved && selection.clear())}
+            >
+              <Trash2 />
+            </BarAction>
+          </>
+        )}
         <Button
           className="ml-1 rounded-full max-sm:size-10 max-sm:px-0"
           disabled={busy}

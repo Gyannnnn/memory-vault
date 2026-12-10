@@ -18,6 +18,15 @@ const METHOD: Record<string, string> = {
   'recovery-code': 'a recovery code',
   passkey: 'a passkey',
 };
+const DRILL: Record<string, string> = {
+  passed: 'passed',
+  warnings: 'passed with warnings',
+  failed: 'failed',
+};
+const days = (value: unknown) => {
+  const n = typeof value === 'number' ? value : 0;
+  return n === 7 ? 'a week' : n === 14 ? 'two weeks' : `${n} ${n === 1 ? 'day' : 'days'}`;
+};
 const FAILED_STEP: Record<string, string> = {
   password: 'wrong password',
   totp: 'wrong code',
@@ -32,7 +41,22 @@ export function describe(
   event: ActivityEvent,
   links: ActivityPage['links'],
 ): { sentence: string; kind: ActivityKind } {
+  const described = sentence(event, links);
+  // Done by someone with emergency access: say who.
+  const emergency = event.metadata.emergency as { contactName?: unknown } | undefined;
+  if (!emergency) return described;
+  return {
+    kind: described.kind,
+    sentence: `${text(emergency.contactName, 'Emergency access')} (emergency access): ${described.sentence.charAt(0).toLowerCase()}${described.sentence.slice(1)}`,
+  };
+}
+
+function sentence(
+  event: ActivityEvent,
+  links: ActivityPage['links'],
+): { sentence: string; kind: ActivityKind } {
   const m = event.metadata;
+  const contact = text(m.contactName, 'An emergency contact');
   const link = typeof m.shareId === 'string' ? links[m.shareId] : undefined;
   const target = link?.title
     ? `“${link.title}”`
@@ -41,7 +65,9 @@ export function describe(
       : (KIND[String(link?.kind ?? m.kind)] ?? 'something');
   switch (event.type) {
     case 'auth.login':
-      return { kind: 'signin', sentence: `Signed in with ${METHOD[String(m.method)] ?? 'your account'}` };
+      return m.method === 'emergency'
+        ? { kind: 'alert', sentence: `${contact} signed in with emergency access` }
+        : { kind: 'signin', sentence: `Signed in with ${METHOD[String(m.method)] ?? 'your account'}` };
     case 'auth.login_failed':
       return { kind: 'alert', sentence: `Sign-in failed: ${FAILED_STEP[String(m.step)] ?? 'not accepted'}` };
     case 'auth.recovery_code_used':
@@ -95,7 +121,52 @@ export function describe(
     case 'download.original':
       return { kind: 'download', sentence: `Downloaded ${text(m.name, 'an original')}` };
     case 'export.started':
-      return { kind: 'download', sentence: `Started an export of ${files(m.files)}` };
+      return m.sample
+        ? { kind: 'download', sentence: `Exported a sample of ${files(m.files)} for the restore drill` }
+        : { kind: 'download', sentence: `Started an export of ${files(m.files)}` };
+    case 'export.finished':
+      return {
+        kind: 'download',
+        sentence: `${m.sample ? 'Finished the drill’s sample export' : 'Finished an export'}: ${files(m.files)}${
+          typeof m.failed === 'number' && m.failed ? `, ${m.failed} not exported` : ''
+        }${m.method === 'cli' ? ' (vault CLI)' : ''}`,
+      };
+    case 'continuity.kit_made': {
+      const letters = Array.isArray(m.letters) ? m.letters.filter((name) => typeof name === 'string') : [];
+      const parts = [
+        m.recoveryCodes ? 'new recovery codes' : null,
+        letters.length ? `letters for ${letters.join(', ')}` : null,
+      ];
+      const what = parts.filter(Boolean).join(' and ');
+      return { kind: 'signin', sentence: `Made an emergency kit${what ? ` with ${what}` : ''}` };
+    }
+    case 'continuity.drill_completed':
+      return { kind: 'other', sentence: `Did the restore drill: ${DRILL[String(m.status)] ?? 'done'}` };
+    case 'emergency.contact_added':
+      return {
+        kind: 'alert',
+        sentence: `Added ${contact} as an emergency contact (waits ${days(m.waitDays)})`,
+      };
+    case 'emergency.contact_changed':
+      return {
+        kind: 'signin',
+        sentence:
+          typeof m.waitDays === 'number'
+            ? `Changed ${contact}’s waiting period to ${days(m.waitDays)}`
+            : `Renamed the emergency contact ${text(m.was, '')} to ${contact}`.replace('  ', ' '),
+      };
+    case 'emergency.contact_removed':
+      return { kind: 'signin', sentence: `Removed ${contact} as an emergency contact` };
+    case 'emergency.code_changed':
+      return { kind: 'signin', sentence: `Made a new emergency code for ${contact}` };
+    case 'emergency.requested':
+      return { kind: 'alert', sentence: `${contact} asked for emergency access` };
+    case 'emergency.allowed':
+      return { kind: 'alert', sentence: `Let ${contact} in with emergency access` };
+    case 'emergency.denied':
+      return { kind: 'signin', sentence: `Denied ${contact}’s emergency access request` };
+    case 'emergency.ended':
+      return { kind: 'signin', sentence: `Ended ${contact}’s emergency access` };
     default:
       return { kind: 'other', sentence: event.type };
   }

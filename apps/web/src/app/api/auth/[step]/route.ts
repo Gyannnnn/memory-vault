@@ -49,6 +49,25 @@ export async function POST(request: NextRequest, context: { params: Promise<{ st
   }
 
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+
+  // Emergency access: a session once it has opened, otherwise the waiting (202) or
+  // declined (403) answer as it is. Cookies are written only when there are tokens.
+  if (step === 'emergency') {
+    const upstream = await callApi(request, '/v1/auth/emergency', {
+      code: body.code,
+      deviceName: deviceName(request.headers.get('user-agent')),
+    });
+    const payload = (await upstream.json().catch(() => ({}))) as Partial<TokenResponse>;
+    if (upstream.status === 200 && payload.accessToken && payload.refreshToken) {
+      const response = NextResponse.json({ status: 'open' });
+      writeSession(response.cookies, payload as TokenResponse);
+      return response;
+    }
+    return NextResponse.json(upstream.status === 200 ? {} : payload, {
+      status: upstream.status === 200 ? 502 : upstream.status,
+    });
+  }
+
   const passThrough = passThroughSteps[step];
   if (passThrough) {
     const upstream = await callApi(request, passThrough, body);

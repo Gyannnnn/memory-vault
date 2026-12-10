@@ -3,6 +3,7 @@ import {
   Copy,
   ChartPie,
   Folder,
+  HardDriveDownload,
   Images,
   Map,
   Search,
@@ -46,6 +47,15 @@ export const mobileTabs: NavItem[] = [libraryNav[0]!, libraryNav[1]!, libraryNav
 
 /** Everything else, in the More sheet. */
 export const mobileMoreNav: NavItem[] = [...libraryNav.slice(3), ...manageNav];
+
+/** Emergency access (view only): the library, and a way to take a copy of all of it. */
+export const exportNav: NavItem = {
+  href: '/export',
+  label: 'Export everything',
+  icon: HardDriveDownload,
+  tint: 'teal',
+};
+export const emergencyMoreNav: NavItem[] = [...libraryNav.slice(3), exportNav];
 
 export function isActive(item: NavItem, pathname: string): boolean {
   if (item.href === '/') return pathname === '/';

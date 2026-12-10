@@ -70,3 +70,37 @@
     transform: none;
   }
 }
+
+/*
+ * Paper (the emergency kit): the light theme's colours whatever the app's theme, so the
+ * preview looks like what prints. Printed on A4 with no margin; each sheet sets its own.
+ */
+.paper {
+  --color-surface: #ffffff;
+  --color-surface-sunken: #f2f2f3;
+  --color-ink: #0a0a0b;
+  --color-ink-muted: #52525b;
+  --color-ink-subtle: #71717a;
+  --color-border: #e4e4e7;
+  --color-border-strong: #d4d4d8;
+  color-scheme: light;
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+/* The whole document on the kit's page: a change of named page part-way would add a blank one. */
+body:has(.paper) {
+  page: kit;
+}
+
+@page kit {
+  size: A4;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff;
+  }
+}

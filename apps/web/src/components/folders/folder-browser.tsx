@@ -8,6 +8,7 @@ import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { ChevronLeft, ChevronRight, Download, Folder, FolderOpen, Loader2, Share2 } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { OwnerOnly } from '@/components/access/access';
 import { MediaTile, tileLabel } from '@/components/media/media-tile';
 import { PageHeader } from '@/components/page-header';
 import { ShareDialog } from '@/components/sharing/share-dialog';
@@ -212,10 +213,17 @@ export function FolderBrowser({ folderId }: { folderId: string | null }) {
           !isRoot &&
           folderId && (
             <>
-              <Button variant="outline" size="sm" onClick={() => setSharing(true)} aria-label="Share folder">
-                <Share2 aria-hidden="true" />
-                <span className="max-sm:hidden">Share</span>
-              </Button>
+              <OwnerOnly>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSharing(true)}
+                  aria-label="Share folder"
+                >
+                  <Share2 aria-hidden="true" />
+                  <span className="max-sm:hidden">Share</span>
+                </Button>
+              </OwnerOnly>
               <Button
                 variant="outline"
                 size="sm"

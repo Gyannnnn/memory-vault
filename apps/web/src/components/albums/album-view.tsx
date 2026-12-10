@@ -20,6 +20,7 @@ import { toast } from 'sonner';
 import { sectionsByMonth } from '@/components/media/sections';
 import { VirtualGallery } from '@/components/media/virtual-gallery';
 import { PageHeader } from '@/components/page-header';
+import { OwnerOnly } from '@/components/access/access';
 import { ShareDialog } from '@/components/sharing/share-dialog';
 import { SelectionProvider } from '@/components/selection/selection';
 import { BarAction, SelectionBar, useZipDownload } from '@/components/selection/selection-bar';
@@ -162,10 +163,12 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
         actions={
           albumId && (
             <>
-              <Button variant="outline" size="sm" onClick={() => setSharing(true)} aria-label="Share album">
-                <Share2 aria-hidden="true" />
-                <span className="max-sm:hidden">Share</span>
-              </Button>
+              <OwnerOnly>
+                <Button variant="outline" size="sm" onClick={() => setSharing(true)} aria-label="Share album">
+                  <Share2 aria-hidden="true" />
+                  <span className="max-sm:hidden">Share</span>
+                </Button>
+              </OwnerOnly>
               <Button
                 variant="outline"
                 size="sm"
@@ -180,21 +183,23 @@ export function AlbumView({ albumId }: { albumId: string | null }) {
                 )}
                 <span className="max-sm:hidden">Download</span>
               </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon-sm" aria-label="More album actions">
-                    <MoreHorizontal />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem onSelect={() => setRenaming(true)}>
-                    <Pencil aria-hidden="true" /> Rename
-                  </DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
-                    <Trash2 aria-hidden="true" /> Delete {noun}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <OwnerOnly>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label="More album actions">
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-48">
+                    <DropdownMenuItem onSelect={() => setRenaming(true)}>
+                      <Pencil aria-hidden="true" /> Rename
+                    </DropdownMenuItem>
+                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
+                      <Trash2 aria-hidden="true" /> Delete {noun}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </OwnerOnly>
             </>
           )
         }

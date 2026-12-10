@@ -1,5 +1,6 @@
 'use client';
 
+import type { AccessInfo } from '@memory-vault/shared';
 import {
   Check,
   LogOut,
@@ -17,7 +18,10 @@ import { usePathname } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { AccessProvider, useAccess } from '@/components/access/access';
 import { Brand } from '@/components/brand';
+import { ExportTray } from '@/components/export/export-card';
+import { ExportProvider } from '@/components/export/export-provider';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -32,7 +36,17 @@ import { UploadDialog, UploadTray } from '@/components/upload/upload-dialog';
 import { UploadProvider, useUploads } from '@/components/upload/upload-provider';
 import { authStep } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { isActive, libraryNav, manageNav, mobileMoreNav, mobileTabs, type NavItem } from './nav';
+import { EmergencyRequestBanner, EmergencyViewerBanner, useContinuityStatus } from './continuity-banners';
+import {
+  emergencyMoreNav,
+  exportNav,
+  isActive,
+  libraryNav,
+  manageNav,
+  mobileMoreNav,
+  mobileTabs,
+  type NavItem,
+} from './nav';
 import { NavIcon } from './nav-icon';
 import { SIDEBAR, sidebarCookie, type SidebarState } from './sidebar-state';
 
@@ -50,16 +64,37 @@ const THEMES = [
 const initialsOf = (name: string) =>
   name
     .split(/\s+/)
-    .map((part) => part[0])
+    .map((part) => /[\p{L}\p{N}]/u.exec(part)?.[0] ?? '')
     .join('')
     .slice(0, 2)
     .toUpperCase();
 
-async function signOut() {
+async function signOut(to = '/sign-in') {
   await authStep('logout').catch(() => undefined);
   // A full page load, so nothing from the library stays in this tab's memory.
-  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-  window.location.assign('/sign-in');
+  window.location.assign(to);
+}
+
+/** Emergency access signs out back to its own page. */
+const useSignOut = () => {
+  const { canEdit } = useAccess();
+  return () => void signOut(canEdit ? '/sign-in' : '/emergency');
+};
+
+/** Settings gets a dot while something there needs the owner: a drill, the kit, a request. */
+function useAttention(): (item: NavItem) => boolean {
+  const status = useContinuityStatus();
+  const attention = (status.data?.attention ?? 0) > 0;
+  return (item) => attention && item.href.startsWith('/settings');
+}
+
+function AttentionDot({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn('size-2 shrink-0 rounded-full bg-skip ring-2 ring-surface', className)}
+      aria-hidden="true"
+    />
+  );
 }
 
 const isTyping = (target: EventTarget | null) =>
@@ -73,6 +108,35 @@ const isTyping = (target: EventTarget | null) =>
  */
 export function AppShell({
   user,
+  access,
+  sidebar,
+  children,
+}: {
+  user: ShellUser;
+  access: AccessInfo;
+  sidebar: SidebarState;
+  children: ReactNode;
+}) {
+  const owner = access.kind === 'owner';
+  // Someone with emergency access sees who they are and whose vault this is.
+  const shown = owner
+    ? user
+    : { displayName: access.contactName, email: `Emergency access · ${access.ownerName}` };
+  return (
+    <AccessProvider access={access}>
+      <UploadProvider enabled={owner}>
+        <ExportProvider>
+          <Frame user={shown} sidebar={sidebar}>
+            {children}
+          </Frame>
+        </ExportProvider>
+      </UploadProvider>
+    </AccessProvider>
+  );
+}
+
+function Frame({
+  user,
   sidebar: initial,
   children,
 }: {
@@ -80,6 +144,8 @@ export function AppShell({
   sidebar: SidebarState;
   children: ReactNode;
 }) {
+  const { canEdit } = useAccess();
+  const signOutHere = useSignOut();
   const [sidebar, setSidebar] = useState(initial);
 
   const update = useCallback((next: SidebarState) => {
@@ -116,29 +182,29 @@ export function AppShell({
   const width = sidebar.collapsed ? SIDEBAR.rail : sidebar.width;
 
   return (
-    <UploadProvider>
-      <div style={{ '--sidebar': `${width}px` } as CSSProperties}>
-        <a
-          href="#main"
-          className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm text-on-primary focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-        >
-          Skip to content
-        </a>
-        <div className="min-h-dvh md:grid md:grid-cols-[var(--sidebar)_minmax(0,1fr)]">
-          <aside className="sticky top-0 hidden h-dvh border-r bg-surface md:block" aria-label="Sidebar">
-            <Sidebar user={user} collapsed={sidebar.collapsed} onToggle={toggle} />
-            <ResizeHandle state={sidebar} onChange={update} />
-          </aside>
-          <PhoneTopBar user={user} />
-          <main id="main" className="min-w-0 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
-            {children}
-          </main>
-          <PhoneTabBar user={user} />
-        </div>
-        <UploadDialog />
-        <UploadTray />
+    <div style={{ '--sidebar': `${width}px` } as CSSProperties} data-access={canEdit ? 'owner' : 'emergency'}>
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm text-on-primary focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Skip to content
+      </a>
+      <div className="min-h-dvh md:grid md:grid-cols-[var(--sidebar)_minmax(0,1fr)]">
+        <aside className="sticky top-0 hidden h-dvh border-r bg-surface md:block" aria-label="Sidebar">
+          <Sidebar user={user} collapsed={sidebar.collapsed} onToggle={toggle} />
+          <ResizeHandle state={sidebar} onChange={update} />
+        </aside>
+        <PhoneTopBar user={user} />
+        <main id="main" className="min-w-0 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+          {canEdit ? <EmergencyRequestBanner /> : <EmergencyViewerBanner onSignOut={signOutHere} />}
+          {children}
+        </main>
+        <PhoneTabBar user={user} />
       </div>
-    </UploadProvider>
+      {canEdit && <UploadDialog />}
+      {canEdit && <UploadTray />}
+      <ExportTray href={canEdit ? '/settings/recovery' : '/export'} />
+    </div>
   );
 }
 
@@ -155,6 +221,8 @@ function Sidebar({
 }) {
   const pathname = usePathname();
   const { setOpen } = useUploads();
+  const { canEdit } = useAccess();
+  const attention = useAttention();
   const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
   return (
@@ -189,26 +257,45 @@ function Sidebar({
         </Tooltip>
       </div>
 
-      <div className={cn('shrink-0 pt-3 pb-2', collapsed ? 'flex justify-center' : 'px-3')}>
-        {collapsed ? (
-          <RailTip label="Upload">
-            <Button size="icon" onClick={() => setOpen(true)} aria-label="Upload">
-              <Upload />
+      {canEdit && (
+        <div className={cn('shrink-0 pt-3 pb-2', collapsed ? 'flex justify-center' : 'px-3')}>
+          {collapsed ? (
+            <RailTip label="Upload">
+              <Button size="icon" onClick={() => setOpen(true)} aria-label="Upload">
+                <Upload />
+              </Button>
+            </RailTip>
+          ) : (
+            <Button className="w-full" onClick={() => setOpen(true)}>
+              <Upload aria-hidden="true" /> Upload
             </Button>
-          </RailTip>
-        ) : (
-          <Button className="w-full" onClick={() => setOpen(true)}>
-            <Upload aria-hidden="true" /> Upload
-          </Button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       <nav
         aria-label="Main"
         className={cn('min-h-0 flex-1 overflow-y-auto pb-4', collapsed ? 'px-3.5' : 'px-3')}
       >
         <NavGroup label="Library" items={libraryNav} pathname={pathname} collapsed={collapsed} />
-        <NavGroup label="Manage" items={manageNav} pathname={pathname} collapsed={collapsed} divided />
+        {canEdit ? (
+          <NavGroup
+            label="Manage"
+            items={manageNav}
+            pathname={pathname}
+            collapsed={collapsed}
+            attention={attention}
+            divided
+          />
+        ) : (
+          <NavGroup
+            label="Keep a copy"
+            items={[exportNav]}
+            pathname={pathname}
+            collapsed={collapsed}
+            divided
+          />
+        )}
       </nav>
 
       <div className={cn('shrink-0 border-t', collapsed ? 'flex justify-center py-2' : 'p-2')}>
@@ -233,12 +320,14 @@ function NavGroup({
   items,
   pathname,
   collapsed,
+  attention = () => false,
   divided = false,
 }: {
   label: string;
   items: NavItem[];
   pathname: string;
   collapsed: boolean;
+  attention?: (item: NavItem) => boolean;
   divided?: boolean;
 }) {
   return (
@@ -251,13 +340,14 @@ function NavGroup({
       <ul className="space-y-px">
         {items.map((item) => {
           const active = isActive(item, pathname);
+          const dot = attention(item);
           const link = (
             <Link
               href={item.href}
               aria-current={active ? 'page' : undefined}
-              aria-label={collapsed ? item.label : undefined}
+              aria-label={collapsed ? `${item.label}${dot ? ', needs attention' : ''}` : undefined}
               className={cn(
-                'flex items-center rounded-lg text-sm text-ink transition-colors duration-(--duration-fast)',
+                'relative flex items-center rounded-lg text-sm text-ink transition-colors duration-(--duration-fast)',
                 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
                 collapsed ? 'size-10 justify-center' : 'h-9 gap-3 px-2',
                 active ? 'bg-ink/[0.07] font-medium' : 'hover:bg-ink/[0.04]',
@@ -265,6 +355,15 @@ function NavGroup({
             >
               <NavIcon item={item} />
               {!collapsed && <span className="truncate">{item.label}</span>}
+              {dot &&
+                (collapsed ? (
+                  <AttentionDot className="absolute top-1.5 right-1.5" />
+                ) : (
+                  <>
+                    <AttentionDot className="mr-1 ml-auto" />
+                    <span className="sr-only">, needs attention</span>
+                  </>
+                ))}
             </Link>
           );
           return <li key={item.href}>{collapsed ? <RailTip label={item.label}>{link}</RailTip> : link}</li>;
@@ -371,6 +470,7 @@ function AccountMenu({
 }) {
   const { theme, setTheme } = useTheme();
   const [signingOut, setSigningOut] = useState(false);
+  const signOutHere = useSignOut();
 
   return (
     <DropdownMenu>
@@ -412,7 +512,7 @@ function AccountMenu({
           disabled={signingOut}
           onSelect={() => {
             setSigningOut(true);
-            void signOut();
+            signOutHere();
           }}
         >
           <LogOut aria-hidden="true" />
@@ -439,8 +539,12 @@ function PhoneTopBar({ user }: { user: ShellUser }) {
 function PhoneTabBar({ user }: { user: ShellUser }) {
   const pathname = usePathname();
   const { setOpen } = useUploads();
+  const { canEdit } = useAccess();
+  const attention = useAttention();
+  const moreNav = canEdit ? mobileMoreNav : emergencyMoreNav;
   const [more, setMore] = useState(false);
-  const moreActive = mobileMoreNav.some((item) => isActive(item, pathname));
+  const moreActive = moreNav.some((item) => isActive(item, pathname));
+  const moreDot = moreNav.some(attention);
   // The sheet closes once a link in it has changed the page.
   const [shownFor, setShownFor] = useState(pathname);
   if (shownFor !== pathname) {
@@ -457,18 +561,20 @@ function PhoneTabBar({ user }: { user: ShellUser }) {
         aria-label="Main"
         className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
       >
-        <ul className="grid h-16 grid-cols-5">
+        <ul className={cn('grid h-16', canEdit ? 'grid-cols-5' : 'grid-cols-4')}>
           {mobileTabs.slice(0, 2).map((item) => (
             <PhoneTab key={item.href} item={item} active={isActive(item, pathname)} className={tab} />
           ))}
-          <li>
-            <button type="button" onClick={() => setOpen(true)} className={cn(tab, 'text-ink')}>
-              <span className="-my-[5px] grid size-8 place-items-center rounded-full bg-primary text-on-primary">
-                <Upload className="size-4" aria-hidden="true" />
-              </span>
-              Upload
-            </button>
-          </li>
+          {canEdit && (
+            <li>
+              <button type="button" onClick={() => setOpen(true)} className={cn(tab, 'text-ink')}>
+                <span className="-my-[5px] grid size-8 place-items-center rounded-full bg-primary text-on-primary">
+                  <Upload className="size-4" aria-hidden="true" />
+                </span>
+                Upload
+              </button>
+            </li>
+          )}
           {mobileTabs.slice(2).map((item) => (
             <PhoneTab key={item.href} item={item} active={isActive(item, pathname)} className={tab} />
           ))}
@@ -477,20 +583,31 @@ function PhoneTabBar({ user }: { user: ShellUser }) {
               type="button"
               aria-haspopup="dialog"
               aria-expanded={more}
+              aria-label={moreDot ? 'More, Settings needs attention' : undefined}
               onClick={() => setMore(true)}
               className={cn(tab, moreActive ? 'text-ink' : 'text-ink-subtle')}
             >
-              <MoreHorizontal
-                className="size-[22px]"
-                strokeWidth={moreActive ? 2.1 : 1.75}
-                aria-hidden="true"
-              />
+              <span className="relative">
+                <MoreHorizontal
+                  className="size-[22px]"
+                  strokeWidth={moreActive ? 2.1 : 1.75}
+                  aria-hidden="true"
+                />
+                {moreDot && <AttentionDot className="absolute -top-0.5 -right-1" />}
+              </span>
               More
             </button>
           </li>
         </ul>
       </nav>
-      <MoreSheet open={more} onOpenChange={setMore} user={user} pathname={pathname} />
+      <MoreSheet
+        open={more}
+        onOpenChange={setMore}
+        user={user}
+        pathname={pathname}
+        items={moreNav}
+        attention={attention}
+      />
     </>
   );
 }
@@ -516,14 +633,19 @@ function MoreSheet({
   onOpenChange,
   user,
   pathname,
+  items,
+  attention,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   user: ShellUser;
   pathname: string;
+  items: NavItem[];
+  attention: (item: NavItem) => boolean;
 }) {
   const { theme, setTheme } = useTheme();
   const [signingOut, setSigningOut] = useState(false);
+  const signOutHere = useSignOut();
   const row =
     'flex h-14 w-full items-center gap-4 px-5 text-base outline-none transition-colors duration-(--duration-fast) focus-visible:bg-surface-sunken active:bg-surface-sunken';
 
@@ -540,13 +662,14 @@ function MoreSheet({
             </DialogPrimitive.Close>
           </header>
           <DialogPrimitive.Description className="sr-only">
-            Albums, people, map, trash, storage, settings, appearance and your account
+            {items.map((item) => item.label.toLowerCase()).join(', ')}, appearance and your account
           </DialogPrimitive.Description>
 
           <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
             <ul className="py-2">
-              {mobileMoreNav.map((item) => {
+              {items.map((item) => {
                 const active = isActive(item, pathname);
+                const dot = attention(item);
                 return (
                   <li key={item.href}>
                     <Link
@@ -557,6 +680,12 @@ function MoreSheet({
                     >
                       <NavIcon item={item} size="lg" />
                       <span className="flex-1">{item.label}</span>
+                      {dot && (
+                        <>
+                          <AttentionDot />
+                          <span className="sr-only">, needs attention</span>
+                        </>
+                      )}
                       {active && <Check className="size-[18px] text-ink-muted" aria-label="Current page" />}
                     </Link>
                   </li>
@@ -611,7 +740,7 @@ function MoreSheet({
                 disabled={signingOut}
                 onClick={() => {
                   setSigningOut(true);
-                  void signOut();
+                  signOutHere();
                 }}
                 className={cn(row, 'text-skip')}
               >

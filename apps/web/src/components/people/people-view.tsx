@@ -33,6 +33,7 @@ import { PersonCard, type PersonCardActions } from './person-card';
 import { PersonDialogs, usePersonDialogs, usePersonToggles } from './person-dialogs';
 import { fold, labelsInUse, matches, sortPeople, type PeopleSort } from './people-utils';
 import { PeopleSelectionBar } from './people-selection-bar';
+import { useAccess } from '@/components/access/access';
 
 /** Unnamed people with fewer photos than this wait under "More people". */
 const SHOWN_FROM = 5;
@@ -194,6 +195,7 @@ export function PeopleView() {
   const list = useQuery(libraryQueries.people());
   const dialogs = usePersonDialogs();
   const { toggleFavorite, toggleHidden } = usePersonToggles();
+  const { canEdit } = useAccess();
   const searchRef = useRef<HTMLInputElement>(null);
 
   // Search and filter live in the address, so going back to People finds them again.
@@ -333,7 +335,8 @@ export function PeopleView() {
             : undefined
         }
         actions={
-          everyone.length > 0 && (
+          everyone.length > 0 &&
+          canEdit && (
             <Button
               variant={selecting ? 'secondary' : 'outline'}
               size="sm"

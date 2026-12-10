@@ -7,11 +7,19 @@ import {
   expiresSoon,
   forwardedHeaders,
   REFRESH_COOKIE,
+  tokenClaims,
   writeSession,
 } from '@/lib/server/session';
 
-// Share links (/s/…) and their gateway are for anyone with the link, signed in or not.
-const PUBLIC_PATHS = ['/sign-in', '/api/auth', '/s', '/api/share'];
+// Share links (/s/…) and their gateway are for anyone with the link, signed in or not;
+// /emergency is where someone the owner trusted asks for emergency access.
+const PUBLIC_PATHS = ['/sign-in', '/api/auth', '/s', '/api/share', '/emergency'];
+
+const under = (pathname: string, paths: string[]) =>
+  paths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+
+/** Pages emergency access (view only) has no use for; the API refuses what they'd load anyway. */
+const OWNER_ONLY_PAGES = ['/settings', '/duplicates', '/trash', '/stats'];
 
 async function refresh(request: NextRequest, refreshToken: string): Promise<TokenResponse | null> {
   try {
@@ -33,11 +41,11 @@ async function refresh(request: NextRequest, refreshToken: string): Promise<Toke
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  if (PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
-    return NextResponse.next();
-  }
+  if (under(pathname, PUBLIC_PATHS)) return NextResponse.next();
 
   const access = request.cookies.get(ACCESS_COOKIE)?.value;
+  if (tokenClaims(access)?.ecid && under(pathname, OWNER_ONLY_PAGES))
+    return NextResponse.redirect(new URL('/', request.url));
   if (!expiresSoon(access)) return NextResponse.next();
 
   const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
@@ -52,12 +60,14 @@ export async function proxy(request: NextRequest) {
 
   const response = pathname.startsWith('/api/')
     ? NextResponse.json({ error: { code: 'unauthorized', message: 'Sign in required' } }, { status: 401 })
-    : NextResponse.redirect(
-        new URL(
-          `/sign-in${pathname === '/' ? '' : `?next=${encodeURIComponent(pathname + search)}`}`,
-          request.url,
-        ),
-      );
+    : tokenClaims(access)?.ecid
+      ? NextResponse.redirect(new URL('/emergency?ended', request.url))
+      : NextResponse.redirect(
+          new URL(
+            `/sign-in${pathname === '/' ? '' : `?next=${encodeURIComponent(pathname + search)}`}`,
+            request.url,
+          ),
+        );
   clearSession(response.cookies);
   return response;
 }

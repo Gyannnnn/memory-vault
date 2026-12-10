@@ -9,7 +9,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const me = await serverApi<MeResponse>('/auth/me');
   const sidebar = parseSidebar((await cookies()).get(SIDEBAR.cookie)?.value);
   return (
-    <AppShell user={{ displayName: me.displayName, email: me.email }} sidebar={sidebar}>
+    <AppShell user={{ displayName: me.displayName, email: me.email }} access={me.access} sidebar={sidebar}>
       {children}
     </AppShell>
   );

@@ -56,7 +56,7 @@ function throttled(subscribe: (listener: () => void) => () => void, everyMs: num
  * One upload engine for the whole app: uploads carry on while you browse. Files can be
  * dropped anywhere on the window. New photos show up in the library as they finish.
  */
-export function UploadProvider({ children }: { children: ReactNode }) {
+export function UploadProvider({ children, enabled = true }: { children: ReactNode; enabled?: boolean }) {
   const [manager] = useState(() => new UploadManager(browserTransport));
   const subscribe = useMemo(() => throttled(manager.subscribe, 200), [manager]);
   const snapshot = useSyncExternalStore(subscribe, manager.getSnapshot, manager.getSnapshot);
@@ -91,8 +91,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [snapshot.busy]);
 
-  // Drop files or folders anywhere.
+  // Drop files or folders anywhere (not with emergency access, which can't upload).
   useEffect(() => {
+    if (!enabled) return;
     let depth = 0;
     const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
     const enter = (event: DragEvent) => {
@@ -125,7 +126,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('dragover', over);
       window.removeEventListener('drop', drop);
     };
-  }, [add]);
+  }, [add, enabled]);
 
   const value = useMemo(
     () => ({ manager, snapshot, dragging, open, setOpen, add }),

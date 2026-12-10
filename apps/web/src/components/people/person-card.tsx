@@ -11,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useAccess } from '@/components/access/access';
 import { cn } from '@/lib/utils';
 import { FaceThumb } from './face-thumb';
 import type { PersonDialogKind } from './person-dialogs';
@@ -54,6 +55,8 @@ export const PersonCard = memo(function PersonCard({
   eager: boolean;
   actions: PersonCardActions;
 }) {
+  // Emergency access (view only): no names, hearts, menus or selecting.
+  const { canEdit } = useAccess();
   const label = `${displayName(person)}, ${photos(person.count)}${person.favorite ? ', favourite' : ''}${
     person.relationships.length ? `, ${person.relationships.join(', ')}` : ''
   }`;
@@ -93,7 +96,7 @@ export const PersonCard = memo(function PersonCard({
             aria-label={label}
             draggable={false}
             onPointerDown={(event) => {
-              if (event.pointerType !== 'touch') return;
+              if (event.pointerType !== 'touch' || !canEdit) return;
               const state = { fired: false, timer: 0 };
               state.timer = window.setTimeout(() => {
                 state.fired = true;
@@ -138,7 +141,7 @@ export const PersonCard = memo(function PersonCard({
             <p className="mt-2.5 w-full truncate px-1 text-sm font-medium" title={person.name}>
               {person.name}
             </p>
-          ) : selecting ? (
+          ) : selecting || !canEdit ? (
             <p className="mt-2.5 w-full truncate px-1 text-sm text-ink-muted">Unnamed</p>
           ) : (
             <button
@@ -186,6 +189,12 @@ export const PersonCard = memo(function PersonCard({
           >
             {selected && <Check className="size-3" strokeWidth={3} />}
           </span>
+        ) : !canEdit ? (
+          person.favorite && (
+            <span className={cn(CORNER, 'pointer-events-none left-1 text-tint-rose sm:left-1.5')}>
+              <Heart className="size-4 fill-current" aria-label="Favourite" />
+            </span>
+          )
         ) : (
           <>
             <button

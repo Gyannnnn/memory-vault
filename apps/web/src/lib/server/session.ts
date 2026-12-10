@@ -42,17 +42,25 @@ export function clearSession(cookies: CookieWriter): void {
   cookies.delete(REFRESH_COOKIE);
 }
 
-/** Reads the expiry from an access token without verifying it; the API verifies every request. */
-export function expiresSoon(token: string | undefined, marginSeconds = 30): boolean {
-  if (!token) return true;
+/**
+ * Reads an access token's claims without verifying it: only to route (when to renew it,
+ * which pages to offer). The API verifies every request.
+ */
+export function tokenClaims(token: string | undefined): { exp?: number; ecid?: string } | null {
+  if (!token) return null;
   try {
-    const payload = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
+    return JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
       exp?: number;
+      ecid?: string;
     };
-    return !payload.exp || payload.exp * 1000 - Date.now() < marginSeconds * 1000;
   } catch {
-    return true;
+    return null;
   }
+}
+
+export function expiresSoon(token: string | undefined, marginSeconds = 30): boolean {
+  const exp = tokenClaims(token)?.exp;
+  return !exp || exp * 1000 - Date.now() < marginSeconds * 1000;
 }
 
 export function deviceName(userAgent: string | null): string {

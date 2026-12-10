@@ -13,6 +13,7 @@ const methodLabels: Record<string, string> = {
   'password+totp': 'Password and code',
   passkey: 'Passkey',
   'recovery-code': 'Recovery code',
+  emergency: 'Emergency access (view only)',
 };
 
 function DeviceIcon({ name }: { name: string }) {
