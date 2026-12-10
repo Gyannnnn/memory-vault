@@ -5,6 +5,7 @@ import {
   Folder,
   HardDriveDownload,
   Images,
+  LockKeyhole,
   Map,
   Search,
   Settings,
@@ -33,6 +34,7 @@ export const libraryNav: NavItem[] = [
   { href: '/albums', label: 'Albums', icon: BookImage, tint: 'rose' },
   { href: '/people', label: 'People', icon: Users, tint: 'orange' },
   { href: '/map', label: 'Map', icon: Map, tint: 'green' },
+  { href: '/locked', label: 'Locked', icon: LockKeyhole, tint: 'indigo' },
 ];
 
 export const manageNav: NavItem[] = [

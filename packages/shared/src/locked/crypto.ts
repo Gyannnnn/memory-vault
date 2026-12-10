@@ -156,7 +156,8 @@ async function passphraseKey(passphrase: string, kdf: LockedKeyBundle['kdf']): P
 const recoveryWrapKey = (recovery: Bytes, salt: Bytes) => hkdf(recovery, salt, RECOVERY_INFO, 'AES-GCM');
 const bundleContext = (folderId: string) => `memory-vault locked folder key v1:${folderId}`;
 
-async function keysFrom(folderId: string, raw: Bytes): Promise<FolderKeys> {
+/** The keys used day to day, from the folder key (e.g. one unlocked in a Web Worker). */
+export async function keysFrom(folderId: string, raw: Bytes): Promise<FolderKeys> {
   const salt = utf8(folderId);
   const base = await subtle.importKey('raw', raw, 'HKDF', false, ['deriveBits']);
   const proof = await subtle.deriveBits(
@@ -223,6 +224,15 @@ export async function unlockWithRecoveryKey(
     bundleContext(folderId),
   );
   return keysFrom(folderId, raw);
+}
+
+/** Either a passphrase or a recovery key (anything starting "MVRK"). */
+export const isRecoveryKey = (secret: string) => /^\s*mvrk/i.test(secret);
+
+export function unlockWith(folderId: string, bundle: LockedKeyBundle, secret: string): Promise<FolderKeys> {
+  return isRecoveryKey(secret)
+    ? unlockWithRecoveryKey(folderId, bundle, secret)
+    : unlockWithPassphrase(folderId, bundle, secret);
 }
 
 /** The same folder key under a new passphrase (the recovery key still works). */

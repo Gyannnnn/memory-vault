@@ -12,6 +12,8 @@ const files = (count: unknown) => {
   return `${n.toLocaleString()} ${n === 1 ? 'file' : 'files'}`;
 };
 const text = (value: unknown, fallback: string) => (typeof value === 'string' && value ? value : fallback);
+const lockedFolder = (name: unknown) =>
+  typeof name === 'string' && name ? `the locked folder “${name}”` : 'a locked folder';
 
 const METHOD: Record<string, string> = {
   'password+totp': 'password and code',
@@ -167,6 +169,30 @@ function sentence(
       return { kind: 'signin', sentence: `Denied ${contact}’s emergency access request` };
     case 'emergency.ended':
       return { kind: 'signin', sentence: `Ended ${contact}’s emergency access` };
+    case 'locked.folder_created':
+      return { kind: 'other', sentence: `Made ${lockedFolder(m.name)}` };
+    case 'locked.folder_renamed':
+      return {
+        kind: 'other',
+        sentence: `Renamed ${lockedFolder(m.previousName)} to “${text(m.name, '')}”`,
+      };
+    case 'locked.passphrase_changed':
+      return { kind: 'alert', sentence: `Changed the passphrase of ${lockedFolder(m.name)}` };
+    case 'locked.recovery_key_changed':
+      return { kind: 'alert', sentence: `Made a new recovery key for ${lockedFolder(m.name)}` };
+    case 'locked.folder_deleted':
+      return { kind: 'deletion', sentence: `Deleted ${lockedFolder(m.name)}` };
+    case 'locked.folder_restored':
+      return { kind: 'deletion', sentence: `Restored ${lockedFolder(m.name)}` };
+    case 'locked.files_deleted':
+      return { kind: 'deletion', sentence: `Deleted ${files(m.count)} from locked folders` };
+    case 'locked.files_restored':
+      return { kind: 'deletion', sentence: `Restored ${files(m.count)} in locked folders` };
+    case 'locked.files_purged':
+      return {
+        kind: 'deletion',
+        sentence: `Removed ${files(m.count)} from locked folders for good${typeof m.bytes === 'number' ? ` (${formatBytes(m.bytes)})` : ''}`,
+      };
     default:
       return { kind: 'other', sentence: event.type };
   }

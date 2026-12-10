@@ -54,7 +54,7 @@ function readInfoPreference(): boolean {
   }
 }
 
-function ToolbarButton({
+export function ToolbarButton({
   label,
   onClick,
   children,

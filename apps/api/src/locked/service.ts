@@ -252,12 +252,13 @@ export class LockedService {
 
   /** Only an empty folder (Recently deleted aside) can be deleted; it can be restored for 30 days. */
   async deleteFolder(userId: string, folderId: string, meta: RequestMeta): Promise<void> {
-    const unfinished = await withUser(this.ctx.db, userId, async (tx) => {
+    const { name, unfinished } = await withUser(this.ctx.db, userId, async (tx) => {
       const folder = await this.row(tx, folderId);
-      if (folder.deletedAt) return [];
+      if (folder.deletedAt) return { name: folder.name, unfinished: [] };
       const stored = await tx.lockedFile.count({ where: { folderId, status: 'stored', deletedAt: null } });
       if (stored > 0) throw conflict('Delete the files in this folder first');
-      return tx.lockedFile.findMany({ where: { folderId, status: 'uploading' } });
+      const uploads = await tx.lockedFile.findMany({ where: { folderId, status: 'uploading' } });
+      return { name: folder.name, unfinished: uploads };
     });
     for (const upload of unfinished) await this.dropUpload(userId, upload);
     await withUser(this.ctx.db, userId, async (tx) => {
@@ -265,19 +266,20 @@ export class LockedService {
         where: { id: folderId, deletedAt: null },
         data: { deletedAt: new Date() },
       });
-      if (count > 0) await audit(tx, { userId, type: 'locked.folder_deleted', meta, metadata: { folderId } });
+      if (count > 0)
+        await audit(tx, { userId, type: 'locked.folder_deleted', meta, metadata: { folderId, name } });
     });
   }
 
   async restoreFolder(userId: string, folderId: string, meta: RequestMeta) {
     await withUser(this.ctx.db, userId, async (tx) => {
-      await this.row(tx, folderId);
+      const { name } = await this.row(tx, folderId);
       const { count } = await tx.lockedFolder.updateMany({
         where: { id: folderId, deletedAt: { not: null } },
         data: { deletedAt: null },
       });
       if (count > 0)
-        await audit(tx, { userId, type: 'locked.folder_restored', meta, metadata: { folderId } });
+        await audit(tx, { userId, type: 'locked.folder_restored', meta, metadata: { folderId, name } });
     });
     return this.folder(userId, folderId);
   }

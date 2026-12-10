@@ -1,6 +1,6 @@
 'use client';
 
-import type { ContinuityStatus, EmergencyCode, MeResponse } from '@memory-vault/shared';
+import type { ContinuityStatus, EmergencyCode, LockedFolderSummary, MeResponse } from '@memory-vault/shared';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Printer } from 'lucide-react';
 import Link from 'next/link';
@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { continuityQueries, kitSecrets, type PendingKit } from '@/lib/continuity';
 import { formatDate } from '@/lib/format';
+import { lockedQueries } from '@/lib/locked/api';
 import { cn } from '@/lib/utils';
 
 const noop = () => () => undefined;
@@ -44,6 +45,7 @@ export function KitSheets() {
   const pending = useSyncExternalStore(noop, kitSecrets.take, () => null);
   const me = useQuery({ queryKey: ['me'], queryFn: () => api<MeResponse>('/auth/me') });
   const status = useQuery(continuityQueries.status());
+  const locked = useQuery(lockedQueries.folders());
   const origin = useSyncExternalStore(
     noop,
     () => window.location.origin,
@@ -78,7 +80,8 @@ export function KitSheets() {
       </main>
     );
 
-  const ready = me.data && status.data && origin;
+  const ready = me.data && status.data && origin && !locked.isPending;
+  const lockedFolders = locked.data?.filter((folder) => !folder.deletedAt) ?? [];
   return (
     <div className="min-h-dvh bg-surface-sunken print:min-h-0 print:bg-transparent">
       <header className="sticky top-0 z-10 border-b bg-surface print:hidden">
@@ -103,7 +106,7 @@ export function KitSheets() {
           {pending.only === 'everything' && (
             <>
               <KitPage me={me.data} status={status.data} kit={pending} origin={origin} />
-              <AppGonePage status={status.data} kit={pending} />
+              <AppGonePage status={status.data} kit={pending} locked={lockedFolders} />
             </>
           )}
           {pending.kit.letters.map((letter) => (
@@ -271,7 +274,15 @@ function KitPage({
   );
 }
 
-function AppGonePage({ status, kit }: { status: ContinuityStatus; kit: PendingKit }) {
+function AppGonePage({
+  status,
+  kit,
+  locked,
+}: {
+  status: ContinuityStatus;
+  kit: PendingKit;
+  locked: LockedFolderSummary[];
+}) {
   const { bucket, region, userId, accountId } = status.storage;
   const s3 = `s3://${bucket}`;
   return (
@@ -330,6 +341,19 @@ aws s3 sync ${s3}/users/${userId}/originals/ ./originals`}
           </li>
         </ol>
       </Block>
+
+      {locked.length > 0 && (
+        <Block title="Locked folders">
+          <p>
+            {locked.map((folder) => `“${folder.name}”`).join(', ')}: encrypted, under{' '}
+            <span className="font-mono text-[9pt] text-ink">users/{userId}/locked/</span>. Nobody, not even
+            the app, opens them without the folder’s passphrase or its own recovery key, printed when the
+            folder was made or last given a new key. Keep those sheets with this kit. To open a copy:{' '}
+            <span className="font-mono text-[9pt] text-ink">pnpm vault decrypt ./locked</span> (runbook,
+            “Locked folders”).
+          </p>
+        </Block>
+      )}
 
       <p className="mt-auto pt-6 text-[9pt] text-ink-subtle">
         Rebuilding the whole app from these backups is in the same runbook, section 1.

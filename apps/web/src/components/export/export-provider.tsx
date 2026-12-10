@@ -1,6 +1,13 @@
 'use client';
 
-import type { AssetDetail, ExportPage } from '@memory-vault/shared';
+import type {
+  AssetDetail,
+  ExportPage,
+  LockedContentResponse,
+  LockedFilesResponse,
+  LockedFolderFile,
+  LockedFoldersResponse,
+} from '@memory-vault/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   createContext,
@@ -16,11 +23,25 @@ import { toast } from 'sonner';
 import { useAccess } from '@/components/access/access';
 import { api } from '@/lib/api';
 import { continuity } from '@/lib/continuity';
-import { runBrowserExport, type ExportProgress, type ExportSource } from '@/lib/export/engine';
+import {
+  runBrowserExport,
+  type ExportProgress,
+  type ExportSource,
+  type LockedExportSource,
+} from '@/lib/export/engine';
 
 export const librarySource: ExportSource = {
   page: (cursor) => api<ExportPage>(`/export?limit=200${cursor ? `&cursor=${cursor}` : ''}`),
   freshUrl: async (assetId) => (await api<AssetDetail>(`/assets/${assetId}`)).downloadUrl,
+};
+
+/** The owner's locked folders, encrypted. Emergency access can't read them, so its export leaves them out. */
+const lockedSource: LockedExportSource = {
+  folders: async () => (await api<LockedFoldersResponse>('/locked/folders')).folders,
+  keyFile: (folderId) => api<LockedFolderFile>(`/locked/folders/${folderId}/key-file`),
+  files: async (folderId) =>
+    (await api<LockedFilesResponse>(`/locked/folders/${folderId}/files?view=stored`)).files,
+  contentUrl: async (fileId) => (await api<LockedContentResponse>(`/locked/files/${fileId}/content`)).url,
 };
 
 interface ExportContextValue {
@@ -60,7 +81,7 @@ export function ExportProvider({ children }: { children: ReactNode }) {
       const abort = new AbortController();
       controller.current = abort;
       setRunning(true);
-      void runBrowserExport(folder, librarySource, {
+      void runBrowserExport(folder, canEdit ? { ...librarySource, locked: lockedSource } : librarySource, {
         signal: abort.signal,
         onProgress: setProgress,
         writeCatalogue: true,

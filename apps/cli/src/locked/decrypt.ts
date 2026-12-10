@@ -19,14 +19,7 @@ import {
   lockedFolderFileSchema,
   safeSegment,
 } from '@memory-vault/shared';
-import type { LockedFolderFile } from '@memory-vault/shared';
-import {
-  LockedKeyError,
-  LockedObjectReader,
-  unlockWithPassphrase,
-  unlockWithRecoveryKey,
-  type FolderKeys,
-} from '@memory-vault/shared/locked';
+import { LockedKeyError, LockedObjectReader, unlockWith, type FolderKeys } from '@memory-vault/shared/locked';
 
 /**
  * `vault decrypt`: turns locked folders (from `vault export`, the web app's export, or a copy
@@ -59,12 +52,6 @@ function findFolders(root: string): string[] {
   };
   walk(root);
   return found.sort();
-}
-
-async function unlock(folderId: string, file: LockedFolderFile, secret: string): Promise<FolderKeys> {
-  return /^\s*mvrk/i.test(secret)
-    ? unlockWithRecoveryKey(folderId, file.bundle, secret)
-    : unlockWithPassphrase(folderId, file.bundle, secret);
 }
 
 /** A name not yet used in `directory` (nor by another file this run): "a.jpg", then "a (2).jpg". */
@@ -139,7 +126,7 @@ export async function runDecrypt(
       const secret = await options.secret({ name: file.name, path: shown }, attempt);
       if (!secret) break;
       try {
-        keys = await unlock(file.folderId, file, secret);
+        keys = await unlockWith(file.folderId, file.bundle, secret);
       } catch (error) {
         if (!(error instanceof LockedKeyError)) throw error;
         log(`  ${error.message}`);

@@ -2,8 +2,15 @@ import {
   exportCatalogue,
   exportPaths,
   exportReadme,
+  LOCKED_EXPORT_DIR,
+  LOCKED_FOLDER_FILE,
+  lockedExportFolder,
+  lockedExportReadme,
   type ExportItem,
   type ExportPage,
+  type LockedFileSummary,
+  type LockedFolderFile,
+  type LockedFolderSummary,
 } from '@memory-vault/shared';
 import { createSHA256 } from 'hash-wasm';
 
@@ -12,7 +19,8 @@ import { createSHA256 } from 'hash-wasm';
  * (Chrome and Edge let a page write to one), in the same layout as `vault export`, each
  * checked against its SHA-256 as it streams in. A browser can't make hard links or set file
  * dates, so each file is written once, in the first place it was found; catalogue.json lists
- * the rest, and `vault export` into the same folder adds them.
+ * the rest, and `vault export` into the same folder adds them. Locked folders follow, as they
+ * are stored (encrypted, with their folder.json), as `vault export` writes them.
  */
 
 declare global {
@@ -35,6 +43,25 @@ export interface ExportSource {
   page: (cursor?: string) => Promise<ExportPage>;
   /** A fresh download link, when one has expired. */
   freshUrl: (assetId: string) => Promise<string>;
+  /** Locked folders, written encrypted after the library (the owner's whole export only). */
+  locked?: LockedExportSource;
+}
+
+export interface LockedExportSource {
+  folders: () => Promise<LockedFolderSummary[]>;
+  keyFile: (folderId: string) => Promise<LockedFolderFile>;
+  files: (folderId: string) => Promise<LockedFileSummary[]>;
+  contentUrl: (fileId: string) => Promise<string>;
+}
+
+/** One file to write: checked by size, and by SHA-256 when there is one (not for encrypted files). */
+interface Target {
+  path: string;
+  size: number;
+  sha256: string | null;
+  /** A link from the listing, used first; null to ask for one. */
+  url: string | null;
+  freshUrl: () => Promise<string>;
 }
 
 export interface ExportFailure {
@@ -160,9 +187,8 @@ export async function runBrowserExport(
     return handle;
   };
 
-  const exportOne = async (item: ExportItem): Promise<'written' | 'present'> => {
-    const path = exportPaths(item)[0]!;
-    const segments = path.split('/');
+  const writeOne = async (target: Target): Promise<'written' | 'present'> => {
+    const segments = target.path.split('/');
     const name = segments.pop()!;
     const directory = await folder(segments);
     const existing = await directory
@@ -173,10 +199,10 @@ export async function runBrowserExport(
         throw error;
       });
     // A 0-byte file is what an interrupted write leaves behind: do that one again.
-    if (existing && existing.size === item.sizeBytes && (existing.size > 0 || item.sizeBytes === 0)) {
-      if (options.verifyOnDisk && (await hashFile(existing)) !== item.sha256)
+    if (existing && existing.size === target.size && (existing.size > 0 || target.size === 0)) {
+      if (options.verifyOnDisk && target.sha256 && (await hashFile(existing)) !== target.sha256)
         throw new Error('the file there differs from the original; left as it is');
-      progress.bytesDone += item.sizeBytes;
+      progress.bytesDone += target.size;
       return 'present';
     }
     if (existing && existing.size > 0) throw new Error('a different file is already there; left as it is');
@@ -187,7 +213,7 @@ export async function runBrowserExport(
       let counted = 0;
       let writable: FileSystemWritableFileStream | null = null;
       try {
-        const url = attempt === 1 ? item.url : await source.freshUrl(item.id);
+        const url = attempt === 1 && target.url ? target.url : await target.freshUrl();
         const response = await doFetch(url, { signal });
         if (!response.ok || !response.body) throw new Error(`storage answered ${response.status}`);
         const handle = await directory.getFileHandle(name, { create: true });
@@ -202,13 +228,14 @@ export async function runBrowserExport(
           progress.bytesDone += next.value.byteLength;
           report();
         }
-        if (counted !== item.sizeBytes) throw new Error(`got ${counted} bytes instead of ${item.sizeBytes}`);
-        if (hasher.digest('hex') !== item.sha256) throw new Error('the download does not match its SHA-256');
+        if (counted !== target.size) throw new Error(`got ${counted} bytes instead of ${target.size}`);
+        if (target.sha256 && hasher.digest('hex') !== target.sha256)
+          throw new Error('the download does not match its SHA-256');
         await writable.close();
         writable = null;
-        if (options.verifyOnDisk) {
+        if (options.verifyOnDisk && target.sha256) {
           const written = await (await directory.getFileHandle(name)).getFile();
-          if ((await hashFile(written)) !== item.sha256)
+          if ((await hashFile(written)) !== target.sha256)
             throw new Error('the copy on the drive does not match its SHA-256');
         }
         return 'written';
@@ -239,7 +266,13 @@ export async function runBrowserExport(
         for (let item = queue.shift(); item; item = queue.shift()) {
           if (signal.aborted) return;
           try {
-            const result = await exportOne(item);
+            const result = await writeOne({
+              path: exportPaths(item)[0]!,
+              size: item.sizeBytes,
+              sha256: item.sha256,
+              url: item.url,
+              freshUrl: () => source.freshUrl(item.id),
+            });
             progress[result] += 1;
             const { url: _url, ...entry } = item;
             catalogue.push(entry);
@@ -259,19 +292,71 @@ export async function runBrowserExport(
       cursor = signal.aborted ? undefined : (page.nextCursor ?? undefined);
     } while (cursor);
 
+    const write = async (directory: FileSystemDirectoryHandle, fileName: string, text: string) => {
+      const handle = await directory.getFileHandle(fileName, { create: true });
+      const writable = await handle.createWritable();
+      await writable.write(text);
+      await writable.close();
+    };
+
+    // Locked folders, encrypted as they are stored; what is in their Recently deleted is left out.
+    if (source.locked && options.writeCatalogue && !signal.aborted) {
+      const locked = source.locked;
+      const folders = (await locked.folders()).filter((entry) => !entry.deletedAt);
+      if (folders.length > 0) {
+        await write(await folder([LOCKED_EXPORT_DIR]), 'README.txt', lockedExportReadme());
+        for (const entry of folders) {
+          if (signal.aborted) break;
+          const segments = [LOCKED_EXPORT_DIR, lockedExportFolder(entry)];
+          await write(
+            await folder(segments),
+            LOCKED_FOLDER_FILE,
+            `${JSON.stringify(await locked.keyFile(entry.id), null, 2)}\n`,
+          );
+          const queue = [...(await locked.files(entry.id))];
+          progress.total += queue.length;
+          progress.totalBytes += queue.reduce((sum, file) => sum + file.objectSize, 0);
+          report(true);
+          const worker = async () => {
+            for (let file = queue.shift(); file; file = queue.shift()) {
+              if (signal.aborted) return;
+              const path = [...segments, `${file.id}.mvlk`].join('/');
+              try {
+                const fileId = file.id;
+                progress[
+                  await writeOne({
+                    path,
+                    size: file.objectSize,
+                    sha256: null,
+                    url: null,
+                    freshUrl: () => locked.contentUrl(fileId),
+                  })
+                ] += 1;
+              } catch (error) {
+                if (error instanceof FatalError) {
+                  stopper.abort(error);
+                  throw error;
+                }
+                if (errorName(error) === 'AbortError' || signal.aborted) return;
+                progress.failures.push({ path, reason: describe(error) });
+              }
+              progress.done += 1;
+              report();
+            }
+          };
+          await Promise.all(Array.from({ length: options.concurrency ?? 3 }, worker));
+        }
+      }
+    }
+
     if (signal.aborted) {
       progress.state = signal.reason instanceof FatalError ? 'error' : 'stopped';
       if (signal.reason instanceof FatalError) progress.error = signal.reason.message;
     } else {
-      const write = async (fileName: string, text: string) => {
-        const handle = await root.getFileHandle(fileName, { create: true });
-        const writable = await handle.createWritable();
-        await writable.write(text);
-        await writable.close();
-      };
       if (options.writeCatalogue) {
-        await write('catalogue.json', exportCatalogue(catalogue));
+        await write(root, 'catalogue.json', exportCatalogue(catalogue));
         await write(
+          root,
           'README.txt',
           exportReadme({
             files: catalogue.length,
@@ -283,6 +368,7 @@ export async function runBrowserExport(
       }
       if (progress.failures.length)
         await write(
+          root,
           'export-problems.txt',
           progress.failures.map((failure) => `${failure.path}\t${failure.reason}`).join('\n') + '\n',
         );
