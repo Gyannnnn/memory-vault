@@ -67,7 +67,11 @@ describe('integrity check', () => {
     const assetId = await upload(randomBytes(500), 'Camera/a.jpg');
     await upload(randomBytes(600), 'Camera/b.jpg');
     const trashed = await upload(randomBytes(400), 'Camera/c.jpg');
-    await api().post('/v1/assets/trash').set(bearer(user.accessToken)).send({ ids: [trashed] }).expect(200);
+    await api()
+      .post('/v1/assets/trash')
+      .set(bearer(user.accessToken))
+      .send({ ids: [trashed] })
+      .expect(200);
     const healthy = await runIntegrityCheck(locked());
     expect(healthy.healthy).toBe(true);
     // In Trash for 30 days, its original still in S3: checked like any other, not "unrecorded".

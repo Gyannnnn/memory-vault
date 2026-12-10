@@ -21,8 +21,10 @@ describe('overdue maintenance', () => {
       ['trash-purge', now - 24.5 * HOUR], // within the hour's slack
       ['people-cluster', now - 11 * 24 * HOUR],
       ['trips', now - 2 * HOUR],
+      ['usage', now - 7 * HOUR],
+      ['inventory-import', now - 26 * HOUR], // yesterday's noon run was missed
     ]);
-    expect(overdue(finished, now)).toEqual(['db-backup', 'people-cluster']);
+    expect(overdue(finished, now)).toEqual(['db-backup', 'people-cluster', 'inventory-import']);
   });
 });
 

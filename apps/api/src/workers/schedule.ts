@@ -19,6 +19,11 @@ export const MAINTENANCE_SCHEDULE = [
   { id: 'people-cluster-daily', name: 'people-cluster', pattern: '0 30 22 * * *', everyHours: 24 },
   // 04:15: trips are found again from the day's photos.
   { id: 'trips-daily', name: 'trips', pattern: '0 45 22 * * *', everyHours: 24 },
+  // 04:30: what each account stores is recounted, and the day's size recorded.
+  { id: 'usage-daily', name: 'usage', pattern: '0 0 23 * * *', everyHours: 24 },
+  // 12:00: S3's daily inventory (delivered some hours after midnight UTC) is read for the
+  // storage tiers and cost.
+  { id: 'inventory-daily', name: 'inventory-import', pattern: '0 30 6 * * *', everyHours: 24 },
 ] as const;
 
 export type MaintenanceJobName = (typeof MAINTENANCE_SCHEDULE)[number]['name'];

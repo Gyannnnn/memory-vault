@@ -45,6 +45,7 @@ model User {
   assetOrigins        AssetOrigin[]
   uploadSessions      UploadSession[]
   usageSnapshots      UsageSnapshot[]
+  storageReports      StorageReport[]
   albums              Album[]
   albumItems          AlbumItem[]
   deletedContent      DeletedContent[]
@@ -437,6 +438,21 @@ model UsageSnapshot {
 
   @@unique([userId, takenOn])
   @@map("usage_snapshots")
+}
+
+/// One imported S3 Inventory report: objects and bytes per kind and access tier (see stats/inventory.ts).
+model StorageReport {
+  id          String   @id @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  /// When S3 began listing the bucket for this report.
+  takenAt     DateTime @map("taken_at") @db.Timestamptz(3)
+  manifestKey String   @map("manifest_key")
+  totals      Json
+  importedAt  DateTime @default(now()) @map("imported_at") @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, takenAt])
+  @@map("storage_reports")
 }
 
 /// Content the owner deleted for good (purged from Trash). Uploads report it instead of

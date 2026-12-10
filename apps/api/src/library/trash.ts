@@ -202,6 +202,10 @@ export async function purgeTrash(
       await withUser(ctx.db, user.id, async (tx) => {
         await tx.fileEntry.deleteMany({ where: { assetId: asset.id } });
         await tx.asset.delete({ where: { id: asset.id } });
+        // The nightly recount (stats/usage.ts) corrects any drift; this keeps the quota right meanwhile.
+        await tx.$executeRaw`
+          UPDATE users SET storage_used_bytes = greatest(storage_used_bytes - ${asset.size_bytes}, 0)
+          WHERE id = ${user.id}::uuid`;
         await tx.deletedContent.upsert({
           where: { userId_sha256: { userId: user.id, sha256: asset.sha256 } },
           create: {

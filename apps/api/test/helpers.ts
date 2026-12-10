@@ -62,6 +62,7 @@ export interface Harness {
 
 const TABLES = [
   'usage_snapshots',
+  'storage_reports',
   'upload_sessions',
   'asset_origins',
   'file_entries',

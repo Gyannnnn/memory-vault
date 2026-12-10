@@ -16,12 +16,13 @@ declare global {
 
 /**
  * What someone signed in with an emergency code may not even look at: the owner's settings,
- * activity, share links, sign-in methods and backups, and the upload machinery.
+ * activity, share links, sign-in methods, backups and storage costs, and the upload machinery.
  */
 const EMERGENCY_HIDDEN = [
   /^\/v1\/activity(\/|$)/,
   /^\/v1\/shares(\/|$)/,
   /^\/v1\/continuity(\/|$)/,
+  /^\/v1\/stats(\/|$)/,
   /^\/v1\/auth\/(sessions|passkeys|recovery-codes|totp)(\/|$)/,
   /^\/v1\/uploads(\/|$)/,
   /^\/v1\/processing(\/|$)/,

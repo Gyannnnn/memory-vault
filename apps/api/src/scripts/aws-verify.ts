@@ -3,6 +3,7 @@ import {
   DeleteObjectCommand,
   GetBucketCorsCommand,
   GetBucketEncryptionCommand,
+  GetBucketInventoryConfigurationCommand,
   GetBucketLifecycleConfigurationCommand,
   GetBucketLocationCommand,
   GetBucketNotificationConfigurationCommand,
@@ -15,6 +16,7 @@ import {
   HeadObjectCommand,
   ListBucketIntelligentTieringConfigurationsCommand,
   ListBucketsCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { DeleteMessageCommand, GetQueueAttributesCommand, ReceiveMessageCommand } from '@aws-sdk/client-sqs';
@@ -322,6 +324,19 @@ await check('app user can delete originals, which only adds a delete marker (Tra
   }
 });
 
+await check('app user can delete locked-folder files, which only adds a delete marker', 'M6 §2', async () => {
+  try {
+    const result = await s3.send(
+      new DeleteObjectCommand({ Bucket, Key: `users/_verify/locked/${randomUUID()}.mvlk` }),
+    );
+    return result.DeleteMarker ? true : 'no delete marker was made: is versioning on?';
+  } catch (error) {
+    return errorName(error) === 'AccessDenied'
+      ? 'deleting under locked/ is refused: update the policy'
+      : `unexpected ${errorName(error)}`;
+  }
+});
+
 await check('app user cannot delete a version, even bypassing governance', 'P2 §2', async () => {
   if (!probeVersion) return 'no test object version to try (the upload check failed)';
   try {
@@ -337,6 +352,58 @@ await check('app user cannot delete a version, even bypassing governance', 'P2 �
   } catch (error) {
     return errorName(error) === 'AccessDenied' ? true : `unexpected ${errorName(error)}`;
   }
+});
+
+// ─── M6: S3 Inventory (docs/setup/phase-2-aws-m6.md) ─────────────────────────────
+const inventoryBucket = process.env.S3_INVENTORY_BUCKET || Bucket;
+const inventoryPrefix = process.env.S3_INVENTORY_PREFIX || `system/inventory/${Bucket}/vault-daily/`;
+
+await check('S3 Inventory "vault-daily": daily CSV of all versions, with access tiers', 'M6 §1', async () => {
+  try {
+    const { InventoryConfiguration: inventory } = await s3.send(
+      new GetBucketInventoryConfigurationCommand({ Bucket, Id: 'vault-daily' }),
+    );
+    const destination = inventory?.Destination?.S3BucketDestination;
+    const fields = new Set<string>(inventory?.OptionalFields ?? []);
+    const problems = [
+      inventory?.IsEnabled ? '' : 'it is turned off',
+      inventory?.Schedule?.Frequency === 'Daily' ? '' : 'it is not daily',
+      inventory?.IncludedObjectVersions === 'All'
+        ? ''
+        : 'it lists current versions only (choose "Include all versions")',
+      destination?.Format === 'CSV' ? '' : `format ${destination?.Format ?? '?'} (choose CSV)`,
+      destination?.Bucket === `arn:aws:s3:::${inventoryBucket}`
+        ? ''
+        : `delivered to ${destination?.Bucket ?? '?'}`,
+      ...['Size', 'StorageClass', 'IntelligentTieringAccessTier'].map((field) =>
+        fields.has(field) ? '' : `field ${field} not included`,
+      ),
+    ].filter(Boolean);
+    return problems.length ? problems.join('; ') : true;
+  } catch (error) {
+    if (errorName(error) === 'NoSuchConfiguration') return 'no inventory configuration named vault-daily';
+    if (errorName(error) === 'AccessDenied')
+      return 'cannot read the inventory setting: update the policy (s3:GetInventoryConfiguration)';
+    throw error;
+  }
+});
+
+await check('S3 Inventory: a report has arrived in the last two days', 'M6 §1', async () => {
+  const { CommonPrefixes = [] } = await s3.send(
+    new ListObjectsV2Command({ Bucket: inventoryBucket, Prefix: inventoryPrefix, Delimiter: '/' }),
+  );
+  const newest = CommonPrefixes.map((common) =>
+    /(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})Z\/$/.exec(common.Prefix ?? ''),
+  )
+    .filter((match) => match !== null)
+    .map((match) => Date.parse(`${match[1]}T${match[2]}:${match[3]}:00Z`))
+    .sort((a, b) => b - a)[0];
+  if (newest === undefined) {
+    record('warn', 'no inventory report yet: the first can take up to 48 hours after setting it up');
+    return true;
+  }
+  const days = (Date.now() - newest) / 86_400_000;
+  return days <= 2 ? true : `the newest report is ${days.toFixed(1)} days old`;
 });
 
 const failed = results.filter((result) => result.outcome === 'fail').length;

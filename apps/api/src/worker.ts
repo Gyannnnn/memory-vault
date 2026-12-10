@@ -4,6 +4,8 @@ import { withUser } from './db';
 import { env } from './env';
 import { runRestoreDrill } from './continuity/drill';
 import { purgeTrash } from './library/trash';
+import { runInventoryImport } from './stats/inventory';
+import { runUsage } from './stats/usage';
 import { processAnalyze, type AnalyzeJob } from './people/analyze';
 import { clusterPeople } from './people/cluster';
 import { refreshTrips } from './trips/trips';
@@ -105,6 +107,10 @@ const maintenance = new Worker(
         const { userId, drillId } = job.data as { userId: string; drillId: string };
         return runRestoreDrill(context, userId, drillId);
       }
+      case 'usage':
+        return runUsage(context);
+      case 'inventory-import':
+        return runInventoryImport(context);
       case 'trash-purge': {
         // Scheduled: everyone's Trash; "Delete now": that user's.
         const userId = (job.data as { userId?: string } | undefined)?.userId;

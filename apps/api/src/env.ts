@@ -51,6 +51,17 @@ const appSchema = awsSchema.extend({
   ML_URL: z.url().default('http://127.0.0.1:8090'),
   /** Photos analysed at once by the worker. */
   ANALYZE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
+  /** Where S3 Inventory delivers its daily report, if not this bucket's system/inventory/<bucket>/vault-daily/. */
+  S3_INVENTORY_BUCKET: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value || undefined),
+  S3_INVENTORY_PREFIX: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value || undefined),
 });
 
 export type AwsEnv = z.infer<typeof awsSchema>;
