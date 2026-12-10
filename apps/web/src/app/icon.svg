@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- The Memory Vault mark; the app draws the same one in src/components/brand.tsx. -->
+  <defs>
+    <mask id="gap">
+      <rect width="48" height="48" fill="#fff"/>
+      <rect x="11.5" y="4.5" width="25" height="35" rx="6.5" fill="#000"/>
+    </mask>
+    <clipPath id="card">
+      <rect x="13" y="6" width="22" height="32" rx="5"/>
+    </clipPath>
+  </defs>
+  <g mask="url(#gap)">
+    <rect x="13" y="8" width="22" height="30" rx="5" fill="#F25C54" transform="rotate(-20 24 44)"/>
+    <rect x="13" y="8" width="22" height="30" rx="5" fill="#4F6BED" transform="rotate(20 24 44)"/>
+  </g>
+  <g clip-path="url(#card)">
+    <rect x="13" y="6" width="22" height="32" fill="#FFB020"/>
+    <circle cx="28" cy="14" r="3.25" fill="#FFFFFF"/>
+    <path d="M11 40v-9.5l7.5-8 9 10 3.75-4L37 35.5V40z" fill="#12A975"/>
+    <path d="m22.5 40 8.75-11.5L37 35.5V40z" fill="#0B8A5F"/>
+  </g>
+</svg>
