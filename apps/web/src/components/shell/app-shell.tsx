@@ -477,7 +477,8 @@ function AccountMenu({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`Account: ${user.displayName}`}
+          // Compact, only the initials show; otherwise the name is the text it shows (WCAG label in name).
+          aria-label={compact ? `Account: ${user.displayName}` : undefined}
           className={cn(
             'flex items-center rounded-md text-left transition-colors duration-(--duration-fast) hover:bg-surface-sunken',
             'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
@@ -492,6 +493,7 @@ function AccountMenu({
           </span>
           {!compact && (
             <span className="min-w-0">
+              <span className="sr-only">Account: </span>
               <span className="block truncate text-sm font-medium">{user.displayName}</span>
               <span className="block truncate text-xs text-ink-muted">{user.email}</span>
             </span>

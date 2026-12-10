@@ -19,6 +19,8 @@ export function TimelineScrubber({ layout, scrollMargin }: Props) {
   const [trackHeight, setTrackHeight] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
+  /** Where the photos start on screen, while what is above them (header, banners) is in view. */
+  const [galleryTop, setGalleryTop] = useState(scrollMargin);
   const [hover, setHover] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const frame = useRef(0);
@@ -36,7 +38,10 @@ export function TimelineScrubber({ layout, scrollMargin }: Props) {
     observer.observe(track);
     const onScroll = () => {
       cancelAnimationFrame(frame.current);
-      frame.current = requestAnimationFrame(() => setScrollTop(Math.max(0, window.scrollY - scrollMargin)));
+      frame.current = requestAnimationFrame(() => {
+        setScrollTop(Math.max(0, window.scrollY - scrollMargin));
+        setGalleryTop(scrollMargin - window.scrollY);
+      });
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -150,8 +155,10 @@ export function TimelineScrubber({ layout, scrollMargin }: Props) {
       onPointerCancel={stopDragging}
       onPointerLeave={() => !dragging && setHover(null)}
       onKeyDown={onKeyDown}
+      // Not over the header or a banner: from where the photos start, up to the top once they're scrolled away.
+      style={{ top: `max(var(--scrubber-top), ${galleryTop}px)` }}
       className={cn(
-        'group/scrubber fixed top-28 right-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 w-11 cursor-ns-resize touch-none select-none outline-none sm:w-14 md:top-4 md:bottom-4',
+        'group/scrubber fixed right-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 w-11 cursor-ns-resize touch-none select-none outline-none [--scrubber-top:4rem] sm:w-14 md:bottom-4 md:[--scrubber-top:1rem]',
         'focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset',
       )}
     >

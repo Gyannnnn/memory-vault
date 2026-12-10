@@ -238,7 +238,7 @@ function SharedContent({ token, share }: { token: string; share: Open }) {
                   <li key={child.id}>
                     <Link
                       href={`?folder=${child.id}`}
-                      className="group block rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
+                      className="group block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
                     >
                       <span className="grid aspect-[4/3] place-items-center overflow-hidden rounded-lg bg-surface-sunken">
                         {child.cover ? (

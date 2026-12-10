@@ -121,7 +121,7 @@ export const MediaTile = memo(function MediaTile({
         aria-pressed={selecting ? selected : undefined}
         data-asset-id={tile.id}
         className={cn(
-          'absolute inset-0 block size-full outline-none transition-transform duration-(--duration-fast) ease-(--ease-standard)',
+          'absolute inset-0 block size-full transition-transform duration-(--duration-fast) ease-(--ease-standard)',
           'focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
           selected && 'scale-[0.88] overflow-hidden rounded-md motion-reduce:scale-100',
         )}

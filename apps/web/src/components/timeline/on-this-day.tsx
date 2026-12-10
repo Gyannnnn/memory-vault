@@ -38,7 +38,7 @@ export function OnThisDay() {
               <button
                 type="button"
                 onClick={() => setOpen({ items: group.items, id: cover.id })}
-                className="group relative block aspect-[4/3] w-full overflow-hidden rounded-lg bg-surface-sunken text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+                className="group relative block aspect-[4/3] w-full overflow-hidden rounded-lg bg-surface-sunken text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
               >
                 {cover.thumb && (
                   <img

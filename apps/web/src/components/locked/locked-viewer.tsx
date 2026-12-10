@@ -188,6 +188,13 @@ export function LockedViewer({
             event.preventDefault();
             (event.currentTarget as HTMLElement).focus();
           }}
+          // Back to the tile of the file last shown (the arrows may have moved on from the one opened).
+          onCloseAutoFocus={(event) => {
+            const tile = file && document.querySelector<HTMLElement>(`[data-file-id="${file.id}"]`);
+            if (!tile) return;
+            event.preventDefault();
+            tile.focus();
+          }}
           tabIndex={-1}
           className="fixed inset-0 z-50 flex flex-col bg-background text-ink outline-none"
         >

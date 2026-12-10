@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight, Download, Loader2, X } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { useCallback, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { VideoPlayer } from '@/components/viewer/video-player';
+import { VideoPlayer } from '@/components/viewer/lazy-video-player';
 import { formatWallTime } from '@/lib/format';
 import { shareApi, sharePath } from '@/lib/share-client';
 

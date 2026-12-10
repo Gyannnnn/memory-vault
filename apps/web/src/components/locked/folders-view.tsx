@@ -39,7 +39,7 @@ function FolderRow({ folder, open, link }: { folder: LockedFolderSummary; open: 
       {link ? (
         <Link
           href={`/locked/${folder.id}`}
-          className="flex min-h-16 items-center gap-4 px-4 py-3 outline-none hover:bg-surface-sunken/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+          className="flex min-h-16 items-center gap-4 px-4 py-3 hover:bg-surface-sunken/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         >
           {body}
         </Link>

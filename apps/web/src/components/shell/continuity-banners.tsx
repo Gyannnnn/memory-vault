@@ -120,7 +120,7 @@ export function EmergencyViewerBanner({ onSignOut }: { onSignOut: () => void }) 
           setSigningOut(true);
           onSignOut();
         }}
-        className="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2.5 font-medium outline-none hover:bg-on-primary/10 focus-visible:outline-2 focus-visible:outline-on-primary"
+        className="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2.5 font-medium hover:bg-on-primary/10 focus-visible:outline-2 focus-visible:outline-on-primary"
       >
         <LogOut className="size-4" aria-hidden="true" />
         {signingOut ? 'Signing out…' : 'Sign out'}

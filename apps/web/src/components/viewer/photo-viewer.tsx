@@ -39,7 +39,7 @@ import { libraryQueries } from '@/lib/library';
 import { setFavorite } from '@/lib/organise';
 import { cn } from '@/lib/utils';
 import { InfoPanel } from './info-panel';
-import { VideoPlayer } from './video-player';
+import { VideoPlayer } from './lazy-video-player';
 import { ZoomStage, type ZoomControls } from './zoom-stage';
 
 const BROWSER_IMAGES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
@@ -380,6 +380,13 @@ export function PhotoViewer({ items, currentId, onShow, onClose, onNearEdge }: P
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             (event.currentTarget as HTMLElement).focus();
+          }}
+          // Back to the tile of the photo last shown, if it's on the page (the arrows may have moved on).
+          onCloseAutoFocus={(event) => {
+            const shown = document.querySelector<HTMLElement>(`[data-asset-id="${currentId}"]`);
+            if (!shown) return;
+            event.preventDefault();
+            shown.focus();
           }}
           tabIndex={-1}
           className="fixed inset-0 z-50 flex flex-col bg-background text-ink outline-none md:flex-row"

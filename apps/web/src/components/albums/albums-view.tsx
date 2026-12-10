@@ -38,7 +38,7 @@ function AlbumCard({
     <li>
       <Link
         href={href}
-        className="group block rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
+        className="group block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
       >
         <span className="relative grid aspect-square place-items-center overflow-hidden rounded-lg bg-surface-sunken ring-1 ring-border/60 ring-inset">
           {cover ? (

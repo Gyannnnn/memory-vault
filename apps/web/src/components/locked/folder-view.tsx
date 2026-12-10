@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
 import { useAccess } from '@/components/access/access';
 import { AlbumNameDialog } from '@/components/albums/album-name-dialog';
@@ -174,7 +174,8 @@ function Tile({
         onClick={selecting ? onToggle : onOpen}
         aria-label={selecting ? `${selected ? 'Deselect' : 'Select'} ${name}` : name}
         aria-pressed={selecting ? selected : undefined}
-        className="block w-full rounded-md text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        data-file-id={file.id}
+        className="block w-full rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
         <span
           className={cn(
@@ -203,7 +204,7 @@ function Tile({
         aria-label={`${selected ? 'Deselect' : 'Select'} ${name}`}
         aria-pressed={selected}
         className={cn(
-          'absolute top-1.5 left-1.5 grid size-8 place-items-center rounded-full border-2 border-white/90 bg-black/30 text-white shadow ring-1 ring-black/25 outline-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+          'absolute top-1.5 left-1.5 grid size-8 place-items-center rounded-full border-2 border-white/90 bg-black/30 text-white shadow ring-1 ring-black/25 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
           selected && 'border-transparent bg-focus',
           !selecting && 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100',
           selecting && 'hidden',
@@ -348,6 +349,12 @@ function OpenFolder({ folder, keys }: { folder: LockedFolderSummary; keys: Folde
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+
+  // Just unlocked: the form that had focus is gone, so focus goes to the first thing to do here.
+  useEffect(() => {
+    if (document.activeElement === document.body) addButton.current?.focus();
+  }, []);
   const shown = useMemo(() => list.data ?? [], [list.data]);
   const inRecentlyDeleted = view === 'deleted';
 
@@ -433,7 +440,12 @@ function OpenFolder({ folder, keys }: { folder: LockedFolderSummary; keys: Folde
         description={description}
         actions={
           <>
-            <Button size="sm" onClick={() => input.current?.click()} disabled={inRecentlyDeleted}>
+            <Button
+              ref={addButton}
+              size="sm"
+              onClick={() => input.current?.click()}
+              disabled={inRecentlyDeleted}
+            >
               <Plus aria-hidden="true" />
               <span className="max-sm:sr-only">Add files</span>
             </Button>

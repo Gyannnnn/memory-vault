@@ -254,7 +254,7 @@ export function FolderBrowser({ folderId }: { folderId: string | null }) {
                 <li key={folder.id}>
                   <Link
                     href={`/folders/${folder.id}`}
-                    className="group block rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                    className="group block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                   >
                     <span className="relative block aspect-[4/3] overflow-hidden rounded-lg bg-surface-sunken ring-1 ring-border">
                       {folder.cover ? (

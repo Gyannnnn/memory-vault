@@ -22,7 +22,9 @@ export function PageHeader({
         {trail}
         <h1 className="min-w-0 truncate text-lg font-medium tracking-tight">{title}</h1>
         {description && (
-          <p className="min-w-0 shrink-[100] truncate pt-px text-sm text-ink-muted tabular-nums">{description}</p>
+          <p className="min-w-0 shrink-[100] truncate pt-px text-sm text-ink-muted tabular-nums">
+            {description}
+          </p>
         )}
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}

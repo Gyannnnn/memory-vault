@@ -64,7 +64,7 @@ function Member({
           type="button"
           onClick={onOpen}
           aria-label={`Open ${formatWallTime(member.localAt)}, ${facts.join(', ')}`}
-          className="block aspect-[4/3] w-full outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+          className="block aspect-[4/3] w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         >
           {member.thumb ? (
             <img src={member.thumb.md} alt="" loading="lazy" className="size-full object-contain" />
