@@ -86,6 +86,9 @@ export class StatsService {
         trash_bytes: bigint;
         preview_objects: number;
         preview_bytes: bigint;
+        locked_folders: number;
+        locked_files: number;
+        locked_bytes: bigint;
       }[]
     >`
       SELECT
@@ -100,7 +103,13 @@ export class StatsService {
            AND deleted_at IS NOT NULL AND status IN ('verified', 'missing')) AS trash_bytes,
         (SELECT count(*)::int FROM derivatives WHERE user_id = ${userId}::uuid) AS preview_objects,
         (SELECT coalesce(sum(size_bytes), 0)::bigint FROM derivatives WHERE user_id = ${userId}::uuid)
-          AS preview_bytes`;
+          AS preview_bytes,
+        (SELECT count(*)::int FROM locked_folders WHERE user_id = ${userId}::uuid AND deleted_at IS NULL)
+          AS locked_folders,
+        (SELECT count(*)::int FROM locked_files WHERE user_id = ${userId}::uuid AND status = 'stored'
+           AND deleted_at IS NULL) AS locked_files,
+        (SELECT coalesce(sum(object_bytes), 0)::bigint FROM locked_files WHERE user_id = ${userId}::uuid
+           AND status = 'stored') AS locked_bytes`;
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
     const stored = await storedBytes(tx, userId);
     const months = await tx.$queryRaw<{ month: string; files: number; bytes: bigint }[]>`
@@ -143,7 +152,11 @@ export class StatsService {
           duplicates: { copies: n(duplicates?.copies), bytes: n(duplicates?.bytes) },
         },
         trash: { files: counts!.trash_files, bytes: n(counts!.trash_bytes) },
-        locked: { folders: 0, files: 0, bytes: 0 },
+        locked: {
+          folders: counts!.locked_folders,
+          files: counts!.locked_files,
+          bytes: n(counts!.locked_bytes),
+        },
         previews: { objects: counts!.preview_objects, bytes: n(counts!.preview_bytes) },
         quota: { usedBytes: n(user.storageUsedBytes), quotaBytes: n(user.storageQuotaBytes) },
         growth,
@@ -158,11 +171,19 @@ export class StatsService {
       this.ctx.db,
       userId,
       (tx) =>
-        tx.$queryRaw<{ category: 'originals' | 'previews'; size_bytes: bigint; created_at: Date }[]>`
+        tx.$queryRaw<
+          { category: 'originals' | 'previews' | 'locked'; size_bytes: bigint; created_at: Date }[]
+        >`
         SELECT 'originals' AS category, size_bytes, created_at FROM assets
         WHERE user_id = ${userId}::uuid AND status IN ('verified', 'missing')
         UNION ALL
-        SELECT 'previews', size_bytes::bigint, created_at FROM derivatives WHERE user_id = ${userId}::uuid`,
+        SELECT 'previews', size_bytes::bigint, created_at FROM derivatives WHERE user_id = ${userId}::uuid
+        UNION ALL
+        SELECT 'locked', object_bytes, created_at FROM locked_files
+        WHERE user_id = ${userId}::uuid AND status = 'stored'
+        UNION ALL
+        SELECT 'locked', thumb_bytes::bigint, created_at FROM locked_files
+        WHERE user_id = ${userId}::uuid AND status = 'stored' AND thumb_bytes IS NOT NULL`,
     );
     for (const row of rows) {
       const bytes = n(row.size_bytes);

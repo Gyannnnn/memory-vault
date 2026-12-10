@@ -227,7 +227,14 @@ export async function handleS3Record(ctx: EventContext, record: S3EventRecord): 
   if (!rawKey) return;
   const key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
   const parsed = parseKey(key);
-  if (!parsed || parsed.kind === 'thumb' || !(await activeUser(ctx, parsed.userId))) return;
+  // Previews are the app's own; locked-folder files are recorded by their upload and can't be read here.
+  if (
+    !parsed ||
+    parsed.kind === 'thumb' ||
+    parsed.kind === 'locked' ||
+    !(await activeUser(ctx, parsed.userId))
+  )
+    return;
   if (parsed.kind === 'inbox') await adoptInboxObject(ctx, parsed.userId, key, parsed.name);
   else await adoptOriginal(ctx, parsed.userId, key, parsed.sha256);
 }

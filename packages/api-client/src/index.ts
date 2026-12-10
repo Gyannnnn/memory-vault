@@ -12,8 +12,15 @@ import {
   recordOriginsResponse,
   tokenResponse,
   verifyAssetsResponse,
+  lockedFolderFileSchema,
   type CreateUploadRequest,
   type ExportFinishedRequest,
+  type LockedContentResponse,
+  type LockedFileSummary,
+  type LockedFilesResponse,
+  type LockedFolderFile,
+  type LockedFolderSummary,
+  type LockedFoldersResponse,
   type Origin,
   type PendingOriginalsQuery,
   type PendingWork,
@@ -232,6 +239,24 @@ export function createApiClient(options: ApiClientOptions) {
     async downloadUrl(assetId: string): Promise<string> {
       const detail = (await authed('GET', `/v1/assets/${assetId}`, null)) as { downloadUrl: string };
       return detail.downloadUrl;
+    },
+    /** Locked folders (names and sizes; the key bundles stay encrypted). */
+    async lockedFolders(): Promise<LockedFolderSummary[]> {
+      return ((await authed('GET', '/v1/locked/folders', null)) as LockedFoldersResponse).folders;
+    },
+    /** A locked folder's folder.json, exactly as kept beside its files in S3. */
+    async lockedKeyFile(folderId: string): Promise<LockedFolderFile> {
+      return lockedFolderFileSchema.parse(
+        await authed('GET', `/v1/locked/folders/${folderId}/key-file`, null),
+      );
+    },
+    async lockedFiles(folderId: string): Promise<LockedFileSummary[]> {
+      return ((await authed('GET', `/v1/locked/folders/${folderId}/files`, null)) as LockedFilesResponse)
+        .files;
+    },
+    /** A fresh link to a locked file's encrypted object. */
+    async lockedContentUrl(fileId: string): Promise<string> {
+      return ((await authed('GET', `/v1/locked/files/${fileId}/content`, null)) as LockedContentResponse).url;
     },
     /** Records a finished export, shown in Settings › Backup & recovery. */
     async exportFinished(record: ExportFinishedRequest): Promise<void> {

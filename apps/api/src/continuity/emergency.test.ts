@@ -169,6 +169,7 @@ function mutatingRoutes(): { method: string; path: string }[] {
     'downloads/routes.ts': '/v1/downloads',
     'sharing/routes.ts': '/v1/shares',
     'continuity/routes.ts': '/v1/continuity',
+    'locked/routes.ts': '/v1/locked',
     'library/routes.ts': '/v1',
   };
   // Reached without a session at all, so emergency access changes nothing there.

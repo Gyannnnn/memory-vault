@@ -32,6 +32,11 @@ export class MediaUrlSigner {
     });
   }
 
+  /** An object served as stored, e.g. a locked folder's encrypted file or thumbnail. */
+  raw(key: string): Promise<string> {
+    return this.sign(key);
+  }
+
   derivative(userId: string, sha256: string, variant: 'sm' | 'md' | 'lg'): Promise<string> {
     return this.sign(thumbKey(userId, sha256, variant));
   }

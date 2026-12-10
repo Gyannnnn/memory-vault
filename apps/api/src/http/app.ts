@@ -7,6 +7,7 @@ import type { AppContext } from '../context';
 import { continuityRoutes } from '../continuity/routes';
 import { downloadRoutes } from '../downloads/routes';
 import { libraryRoutes } from '../library/routes';
+import { lockedRoutes } from '../locked/routes';
 import { publicShareRoutes, shareRoutes } from '../sharing/routes';
 import { statsRoutes } from '../stats/routes';
 import { uploadRoutes } from '../uploads/routes';
@@ -46,6 +47,7 @@ export function createApp(ctx: AppContext): Express {
   app.use('/v1/shares', signedIn, shareRoutes(ctx));
   app.use('/v1/continuity', signedIn, continuityRoutes(ctx));
   app.use('/v1/stats', signedIn, statsRoutes(ctx));
+  app.use('/v1/locked', signedIn, lockedRoutes(ctx));
   const activity = new ActivityService(ctx);
   app.get('/v1/activity', signedIn, async (request, response) => {
     const { group, cursor, limit } = parse(activityQuery, request.query);

@@ -18,5 +18,6 @@ export * from './api/downloads';
 export * from './api/export';
 export * from './api/continuity';
 export * from './api/stats';
+export * from './api/locked';
 export * from './export-layout';
 export * from './time';

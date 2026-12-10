@@ -176,6 +176,12 @@ program
           console.log(message),
         );
         console.log(`Adopted ${result.adopted} originals and restored ${result.locations} locations.`);
+        console.log(
+          `Restored ${result.locked.folders} locked folders with ${result.locked.files} files` +
+            (result.locked.skipped.length
+              ? `; ${result.locked.skipped.length} objects could not be read.`
+              : '.'),
+        );
       } finally {
         await jobs.close();
       }

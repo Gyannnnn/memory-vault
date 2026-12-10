@@ -3,6 +3,7 @@ import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import type { AppContext } from '../context';
 import { newId, withUser } from '../db';
 import { recordOrigin } from '../library/folders';
+import { rebuildLocked } from '../locked/maintenance';
 import { parseKey } from '../storage/keys';
 import type { Jobs } from './queues';
 import { adoptOriginal } from './s3-events';
@@ -24,7 +25,11 @@ export async function rebuildIndex(
   ctx: Pick<AppContext, 'db' | 's3' | 'env' | 'logger'> & { jobs: Jobs },
   userId: string,
   onProgress: (message: string) => void,
-): Promise<{ adopted: number; locations: number }> {
+): Promise<{
+  adopted: number;
+  locations: number;
+  locked: { folders: number; files: number; skipped: string[] };
+}> {
   let adopted = 0;
   let ContinuationToken: string | undefined;
   do {
@@ -103,5 +108,8 @@ export async function rebuildIndex(
       tx.$executeRaw`DELETE FROM deleted_content dc USING assets a
       WHERE dc.user_id = ${userId}::uuid AND a.user_id = dc.user_id AND a.sha256 = dc.sha256`,
   );
-  return { adopted, locations };
+  const locked = await rebuildLocked(ctx, userId);
+  if (locked.folders) onProgress(`restored ${locked.folders} locked folders with ${locked.files} files`);
+  for (const key of locked.skipped) onProgress(`could not restore locked-folder object ${key}`);
+  return { adopted, locations, locked };
 }

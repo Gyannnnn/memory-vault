@@ -1,4 +1,8 @@
 {
   "extends": "@memory-vault/config/tsconfig.base.json",
+  "compilerOptions": {
+    // The locked-folder crypto uses WebCrypto, TextEncoder and base64, as in browsers and Node.
+    "lib": ["ES2024", "DOM"]
+  },
   "include": ["src"]
 }

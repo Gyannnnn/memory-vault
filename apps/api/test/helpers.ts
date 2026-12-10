@@ -61,6 +61,8 @@ export interface Harness {
 }
 
 const TABLES = [
+  'locked_files',
+  'locked_folders',
   'usage_snapshots',
   'storage_reports',
   'upload_sessions',

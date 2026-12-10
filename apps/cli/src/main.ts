@@ -17,6 +17,8 @@ import { review } from './review/command';
 import { classify } from './review/classify';
 import { buildReconciliation, printReconciliation, writeReconciliation } from './report/reconcile';
 import { runExport } from './export/export';
+import { runDecrypt } from './locked/decrypt';
+import { prompt } from './auth/login';
 
 function parseSourceId(value: string): SourceId {
   const parsed = sourceIdSchema.safeParse(value);
@@ -235,6 +237,23 @@ program
   .action(async (folder: string, options: { verify?: boolean; concurrency: number }) => {
     const result = await runExport(folder, apiClient(), options);
     if (result.failures.length > 0) process.exitCode = 2;
+  });
+
+program
+  .command('decrypt')
+  .description(
+    'Decrypt locked folders from an export (or a copy of the bucket) with each folder’s passphrase or recovery key',
+  )
+  .argument('<folder>', 'a folder with locked folders in it, e.g. "Locked folders (encrypted)" in an export')
+  .action(async (folder: string) => {
+    const result = await runDecrypt(folder, {
+      secret: (locked, attempt) =>
+        prompt(
+          `${attempt > 1 ? 'Try again. ' : ''}Passphrase or recovery key for “${locked.name}” (empty to skip): `,
+          { hidden: true },
+        ),
+    });
+    if (result.failures.length > 0 || result.locked.length > 0) process.exitCode = 2;
   });
 
 program

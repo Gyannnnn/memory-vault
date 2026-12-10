@@ -25,6 +25,7 @@ import {
   formatCount,
   formatDuration,
 } from '@memory-vault/shared';
+import { exportLocked, type LockedExportApi } from '../locked/export';
 import { LiveView, progressLine, RateMeter } from '../ui/live';
 import { interruptSignal, runPool } from '../ui/pool';
 
@@ -51,14 +52,15 @@ async function hashExisting(path: string, hash: Hash): Promise<void> {
 export async function fetchVerified(
   url: () => Promise<string>,
   target: string,
-  expected: { size: number; sha256: string },
+  /** Without a SHA-256 (an encrypted locked-folder file), only the size is checked here. */
+  expected: { size: number; sha256?: string },
   options: { fetch?: typeof fetch; onBytes?: (bytes: number) => void; verify?: boolean } = {},
 ): Promise<'downloaded' | 'resumed' | 'present'> {
   const doFetch = options.fetch ?? fetch;
   if (existsSync(target)) {
     if (statSync(target).size !== expected.size)
       throw new ConflictError('a different file is already there; left as it is');
-    if (options.verify) {
+    if (options.verify && expected.sha256) {
       const hash = createHash('sha256');
       await hashExisting(target, hash);
       if (hash.digest('hex') !== expected.sha256)
@@ -111,7 +113,7 @@ export async function fetchVerified(
   }
   const size = statSync(part).size;
   const digest = hash.digest('hex');
-  if (size !== expected.size || digest !== expected.sha256) {
+  if (size !== expected.size || (expected.sha256 && digest !== expected.sha256)) {
     rmSync(part, { force: true });
     throw new Error(
       size !== expected.size
@@ -142,6 +144,11 @@ export interface ExportApi {
   downloadUrl(assetId: string): Promise<string>;
   /** Tells the vault a whole export finished, for Settings › Backup & recovery. */
   exportFinished?(record: ExportFinishedRequest): Promise<void>;
+  /** Locked folders, exported encrypted; without these, an export has the library only. */
+  lockedFolders?: LockedExportApi['lockedFolders'];
+  lockedKeyFile?: LockedExportApi['lockedKeyFile'];
+  lockedFiles?: LockedExportApi['lockedFiles'];
+  lockedContentUrl?: LockedExportApi['lockedContentUrl'];
 }
 
 export async function runExport(
@@ -225,7 +232,31 @@ export async function runExport(
     interrupt.dispose();
   }
 
-  const stopped = interrupt.signal.aborted;
+  let stopped = interrupt.signal.aborted;
+  let locked = { folders: 0, files: 0, bytes: 0 };
+  if (!stopped && api.lockedFolders && api.lockedKeyFile && api.lockedFiles && api.lockedContentUrl) {
+    const done = await exportLocked(
+      root,
+      {
+        lockedFolders: api.lockedFolders.bind(api),
+        lockedKeyFile: api.lockedKeyFile.bind(api),
+        lockedFiles: api.lockedFiles.bind(api),
+        lockedContentUrl: api.lockedContentUrl.bind(api),
+      },
+      {
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+        ...(options.verify ? { verify: options.verify } : {}),
+        onBytes: (bytes) => {
+          doneBytes += bytes;
+          if (bytes > 0) meter.add(bytes);
+          render();
+        },
+      },
+    );
+    failures.push(...done.failures);
+    locked = done;
+    stopped = interrupt.signal.aborted;
+  }
   if (!stopped) {
     writeFileSync(join(root, 'catalogue.json'), exportCatalogue(catalogue));
     writeFileSync(
@@ -264,6 +295,9 @@ export async function runExport(
               ...failures.slice(0, 5).map((failure) => `    ${failure.path}: ${failure.reason}`),
             ]
           : []),
+        locked.folders
+          ? `  Locked folders: ${formatCount(locked.folders)}, ${formatCount(locked.files)} files, encrypted (vault decrypt opens them)`
+          : '',
         stopped ? '' : `  Every file checked against its SHA-256. Catalogue: ${join(root, 'catalogue.json')}`,
       ].filter(Boolean),
     );

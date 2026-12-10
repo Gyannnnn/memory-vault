@@ -46,6 +46,8 @@ model User {
   uploadSessions      UploadSession[]
   usageSnapshots      UsageSnapshot[]
   storageReports      StorageReport[]
+  lockedFolders       LockedFolder[]
+  lockedFiles         LockedFile[]
   albums              Album[]
   albumItems          AlbumItem[]
   deletedContent      DeletedContent[]
@@ -453,6 +455,68 @@ model StorageReport {
 
   @@unique([userId, takenAt])
   @@map("storage_reports")
+}
+
+enum LockedFileStatus {
+  uploading
+  stored
+}
+
+/// An end-to-end encrypted folder. Only its name is readable by the server.
+model LockedFolder {
+  id              String       @id @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  name            String
+  /// The folder key, wrapped by the passphrase and by the recovery key (LockedKeyBundle).
+  bundle          Json
+  /// SHA-256 (hex) of the key proof: changes that need the folder key must show the proof.
+  keyVerifier     String       @map("key_verifier")
+  bundleChangedAt DateTime     @default(now()) @map("bundle_changed_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  files           LockedFile[]
+
+  @@index([userId])
+  @@map("locked_folders")
+}
+
+/// One encrypted file in a locked folder (`users/<user>/locked/<folder>/<id>.mvlk`).
+model LockedFile {
+  id               String           @id @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  folderId         String           @map("folder_id") @db.Uuid
+  /// HMAC of the content's SHA-256 under the folder key.
+  tag              String
+  /// Plaintext bytes.
+  sizeBytes        BigInt           @map("size_bytes")
+  /// The encrypted object's bytes: what is stored and counted against the quota.
+  objectBytes      BigInt           @map("object_bytes")
+  wrappedKey       String           @map("wrapped_key")
+  meta             String
+  s3Key            String           @map("s3_key")
+  s3UploadId       String?          @map("s3_upload_id")
+  partCount        Int              @map("part_count")
+  s3ChecksumSha256 String?          @map("s3_checksum_sha256")
+  s3VersionId      String?          @map("s3_version_id")
+  thumbKey         String?          @map("thumb_key")
+  thumbBytes       Int?             @map("thumb_bytes")
+  /// Base64 SHA-256 the encrypted thumbnail was presigned with.
+  thumbSha256      String?          @map("thumb_sha256")
+  status           LockedFileStatus @default(uploading)
+  /// For an upload: when it is given up.
+  expiresAt        DateTime         @map("expires_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  storedAt         DateTime?        @map("stored_at") @db.Timestamptz(3)
+  lastSeenInS3At   DateTime?        @map("last_seen_in_s3_at") @db.Timestamptz(3)
+  deletedAt        DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folder           LockedFolder     @relation(fields: [folderId], references: [id], onDelete: Restrict)
+
+  @@unique([folderId, tag])
+  @@index([userId, status])
+  @@map("locked_files")
 }
 
 /// Content the owner deleted for good (purged from Trash). Uploads report it instead of

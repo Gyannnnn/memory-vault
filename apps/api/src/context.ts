@@ -32,6 +32,7 @@ export function createLogger(env: Pick<AppEnv, 'NODE_ENV'>): Logger {
       '*.password',
       '*.refreshToken',
       '*.recoveryCode',
+      '*.proof',
     ],
   });
 }

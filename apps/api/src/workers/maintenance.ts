@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib';
 import { ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
 import type { AppContext } from '../context';
 import { withUser } from '../db';
+import { checkLockedIntegrity, lockedHealthy, type LockedIntegrity } from '../locked/maintenance';
 import { parseKey } from '../storage/keys';
 
 type MaintenanceContext = Pick<AppContext, 'db' | 's3' | 'env' | 'logger'>;
@@ -20,6 +21,8 @@ export interface IntegrityReport {
     missingInS3: { assetId: string; key: string }[];
     sizeMismatches: { assetId: string; key: string; database: string; s3: number }[];
     unrecordedInS3: { key: string; size: number }[];
+    /** Locked folders' encrypted files, checked the same way. */
+    locked: LockedIntegrity;
   }[];
   healthy: boolean;
 }
@@ -61,6 +64,7 @@ export async function runIntegrityCheck(ctx: MaintenanceContext): Promise<Integr
       missingInS3: [],
       sizeMismatches: [],
       unrecordedInS3: [],
+      locked: await checkLockedIntegrity(ctx, userId),
     };
     const recorded = new Set<string>();
     const nowMissing: string[] = [];
@@ -102,7 +106,12 @@ export async function runIntegrityCheck(ctx: MaintenanceContext): Promise<Integr
         });
       }
     });
-    if (result.missingInS3.length || result.sizeMismatches.length || result.unrecordedInS3.length)
+    if (
+      result.missingInS3.length ||
+      result.sizeMismatches.length ||
+      result.unrecordedInS3.length ||
+      !lockedHealthy(result.locked)
+    )
       report.healthy = false;
     report.users.push(result);
   }

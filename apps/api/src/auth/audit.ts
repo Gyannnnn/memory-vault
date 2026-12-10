@@ -40,7 +40,16 @@ export type AuditType =
   | 'emergency.requested'
   | 'emergency.allowed'
   | 'emergency.denied'
-  | 'emergency.ended';
+  | 'emergency.ended'
+  | 'locked.folder_created'
+  | 'locked.folder_renamed'
+  | 'locked.passphrase_changed'
+  | 'locked.recovery_key_changed'
+  | 'locked.folder_deleted'
+  | 'locked.folder_restored'
+  | 'locked.files_deleted'
+  | 'locked.files_restored'
+  | 'locked.files_purged';
 
 export async function audit(
   db: Db | Tx,

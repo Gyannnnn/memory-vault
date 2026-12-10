@@ -13,12 +13,17 @@ export interface UsageResult {
 
 const dateOnly = (date: Date) => new Date(`${date.toISOString().slice(0, 10)}T00:00:00.000Z`);
 
-/** Originals kept for this account: in the library and in Trash (still in S3). */
+/**
+ * Files kept for this account: originals in the library and in Trash (still in S3), and
+ * locked-folder files (encrypted size), Recently deleted included.
+ */
 export async function storedBytes(tx: Tx, userId: string): Promise<{ files: number; bytes: bigint }> {
   const [row] = await tx.$queryRaw<{ files: number; bytes: bigint }[]>`
     SELECT count(*)::int AS files, coalesce(sum(size_bytes), 0)::bigint AS bytes
     FROM (
       SELECT size_bytes FROM assets WHERE user_id = ${userId}::uuid AND status IN ('verified', 'missing')
+      UNION ALL
+      SELECT object_bytes FROM locked_files WHERE user_id = ${userId}::uuid AND status = 'stored'
     ) kept`;
   return row ?? { files: 0, bytes: 0n };
 }
@@ -79,6 +84,9 @@ async function backfill(tx: Tx, userId: string, today: Date): Promise<number> {
         FROM (
           SELECT created_at, size_bytes FROM assets
           WHERE user_id = ${userId}::uuid AND status IN ('verified', 'missing')
+          UNION ALL
+          SELECT created_at, object_bytes FROM locked_files
+          WHERE user_id = ${userId}::uuid AND status = 'stored'
         ) kept
         GROUP BY 1
       ) monthly

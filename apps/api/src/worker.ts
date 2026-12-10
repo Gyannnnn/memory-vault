@@ -4,6 +4,7 @@ import { withUser } from './db';
 import { env } from './env';
 import { runRestoreDrill } from './continuity/drill';
 import { purgeTrash } from './library/trash';
+import { purgeLocked } from './locked/maintenance';
 import { runInventoryImport } from './stats/inventory';
 import { runUsage } from './stats/usage';
 import { processAnalyze, type AnalyzeJob } from './people/analyze';
@@ -114,7 +115,8 @@ const maintenance = new Worker(
       case 'trash-purge': {
         // Scheduled: everyone's Trash; "Delete now": that user's.
         const userId = (job.data as { userId?: string } | undefined)?.userId;
-        return purgeTrash(context, userId ? { userId } : {});
+        const options = userId ? { userId } : {};
+        return { ...(await purgeTrash(context, options)), locked: await purgeLocked(context, options) };
       }
       default:
         throw new Error(`unknown maintenance job ${job.name}`);
