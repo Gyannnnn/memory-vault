@@ -25,8 +25,16 @@ nvm use            # Node 24
 corepack enable    # pnpm
 pnpm install
 pnpm secrets:init  # generates local secrets into .env files
-docker compose up -d
+pnpm dev           # starts everything; the app is at http://localhost:3000
 ```
+
+`pnpm dev` is all you run day to day:
+
+- **Docker:** it starts Docker Desktop if it isn't running.
+- **In Docker:** Postgres, Redis, the ML service and the worker. New database migrations are applied after a backup in `reports/`. The worker's image is updated when its code has changed.
+- **In the terminal:** the API (reloads when its code changes) and the web app.
+
+Ctrl+C stops the API and the web app. The Docker services keep running, so the worker carries on; `pnpm dev:stop` stops them.
 
 AWS setup: follow [docs/setup/phase-0-aws-setup.md](docs/setup/phase-0-aws-setup.md), then run `pnpm aws:verify`.
 
@@ -54,11 +62,13 @@ pnpm vault report --verify   # every file checked in S3; writes safe-to-delete l
 pnpm vault phone stage-pending --source phone:s21fe
 pnpm vault phone stage-pending --source phone:s21fe --for streams   # phone videos waiting for streaming versions
 
-# Your whole vault in a folder: original folders, names and dates, each file SHA-256 checked (resumable)
+# Your whole vault in a folder: original folders, names and dates, each file SHA-256 checked (resumable).
+# Also in the app (Chrome or Edge): Settings › Backup & recovery › Export to a drive.
 pnpm vault export /path/to/folder
 
 # Upkeep
 pnpm vault-admin integrity | backup | catalog | rebuild-index
+pnpm vault-admin restore-drill   # the drill's automatic checks now (finish it in Settings › Backup & recovery)
 pnpm vault-admin load-places   # place names for photos with GPS (GeoNames, CC BY 4.0)
 pnpm vault-admin transcode-backfill [--dry-run] [--limit N]   # streaming versions of existing videos
 pnpm vault-admin motion-backfill   # playable clips of existing motion photos

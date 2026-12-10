@@ -4,18 +4,21 @@ What to do when something is lost. In every scenario the original files in S3 ar
 
 ## What protects what
 
-| Layer                                                                                     | Protects against                     | Where                                                      |
-| ----------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------- |
-| S3 (11 nines durability, 3+ availability zones)                                           | Disk and hardware failure            | `users/{userId}/originals/…`                               |
-| S3 versioning + 30-day noncurrent retention                                               | Accidental overwrite or delete       | Older versions of the same key                             |
-| App IAM policy: deleting only adds a delete marker; versions can't be deleted             | A leaked app key wiping the archive  | `memory-vault-app` user                                    |
-| S3 Object Lock, governance mode, 30 days (from M3)                                        | Anyone deleting a version early      | Every object version written since it was turned on        |
-| Trash: 30 days in the app before anything is deleted                                      | Deleting the wrong photo             | Trash page; `assets.deleted_at`                            |
-| Object metadata on every original (`sha256`, `source`, `original-path`, `original-mtime`) | Losing the database                  | Each object's `x-amz-meta-*` headers                       |
-| Nightly catalogue export                                                                  | Losing the database                  | `system/catalog/{userId}/latest.jsonl.gz` (+ dated copies) |
-| Nightly `pg_dump`                                                                         | Losing the database                  | `system/db-backups/daily/…`, `system/db-backups/monthly/…` |
-| Weekly integrity check                                                                    | Silent drift between database and S3 | `system/integrity/{date}.json`                             |
-| Optional cross-region replica                                                             | Losing a whole AWS region            | Second bucket (off by default; see the setup guide)        |
+| Layer                                                                                     | Protects against                        | Where                                                           |
+| ----------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------- |
+| S3 (11 nines durability, 3+ availability zones)                                           | Disk and hardware failure               | `users/{userId}/originals/…`                                    |
+| S3 versioning + 30-day noncurrent retention                                               | Accidental overwrite or delete          | Older versions of the same key                                  |
+| App IAM policy: deleting only adds a delete marker; versions can't be deleted             | A leaked app key wiping the archive     | `memory-vault-app` user                                         |
+| S3 Object Lock, governance mode, 30 days (from M3)                                        | Anyone deleting a version early         | Every object version written since it was turned on             |
+| Trash: 30 days in the app before anything is deleted                                      | Deleting the wrong photo                | Trash page; `assets.deleted_at`                                 |
+| Object metadata on every original (`sha256`, `source`, `original-path`, `original-mtime`) | Losing the database                     | Each object's `x-amz-meta-*` headers                            |
+| Nightly catalogue export                                                                  | Losing the database                     | `system/catalog/{userId}/latest.jsonl.gz` (+ dated copies)      |
+| Nightly `pg_dump`                                                                         | Losing the database                     | `system/db-backups/daily/…`, `system/db-backups/monthly/…`      |
+| Weekly integrity check                                                                    | Silent drift between database and S3    | `system/integrity/{date}.json`                                  |
+| Optional cross-region replica                                                             | Losing a whole AWS region               | Second bucket (off by default; see the setup guide)             |
+| Yearly restore drill                                                                      | Backups that wouldn't actually restore  | Settings › Backup & recovery › Restore drill; `system/drills/…` |
+| Printed emergency kit                                                                     | Losing your password, phone or this app | On paper, somewhere safe                                        |
+| Emergency access (opt-in)                                                                 | You being unable to get in yourself     | Settings › Backup & recovery › Emergency access                 |
 
 ## 1. Restore the database from a backup
 
@@ -109,6 +112,8 @@ Something deleted from Trash (after its 30 days, or with **Delete now**) still e
 
 ## 4. Export everything
 
+In the app (Chrome or Edge): **Settings › Backup & recovery › Export to a drive**, or **Export everything** in the side menu. Choose a folder on the drive. Each file is written once, in the first folder it was found in, and checked against its SHA-256. Running it again carries on where it left off. Afterwards, `pnpm vault export` into the same folder adds the other locations as hard links and sets the file dates (browsers can't).
+
 While the API runs, `pnpm vault export /path/to/folder` does all of this for you: every original in its original folders, with its name and date, each checked against its SHA-256, plus a `catalogue.json` and a README. It resumes if interrupted.
 
 Without the app, from S3 alone: originals are named by content hash. To get the original folder layout and names back:
@@ -137,4 +142,34 @@ pnpm vault-admin integrity      # database ↔ S3, both directions
 pnpm vault report --verify      # every scanned source file ↔ S3, with safe-to-delete lists
 ```
 
-Rehearse sections 1 and 4 once a year so the steps stay familiar.
+## 6. The yearly restore drill
+
+The app reminds you once a year (a banner above Photos, and a dot on Settings). **Settings › Backup & recovery › Start drill** takes about 10 minutes of your time:
+
+1. **Automatic checks**, on the worker:
+   - last night's database backup is restored into a scratch database and compared with the library;
+   - the newest catalogue is read;
+   - 25 random originals are downloaded and checked byte for byte;
+   - the weekly integrity report is read.
+
+   They take longer on a slow line, since the whole backup and about 80 MB of originals are downloaded. `pnpm vault-admin restore-drill` runs the same checks in a terminal.
+
+2. **Your kit:** type one recovery code from the printed kit. It's checked, not used up.
+3. **A small export:** 20 random files to a folder you choose, each checked.
+
+If a check fails or warns, its line says what is wrong:
+
+- **A backup or catalogue more than 2 days old:** the nightly job hasn't run. The worker runs whatever it missed when it starts, so start the app (`pnpm dev`) and run the drill again.
+- **Files missing from the backup:** run `pnpm vault-admin backup`, then the drill again.
+- **An original that doesn't match:** run `pnpm vault-admin integrity`, then recover the object from its versions (section 3).
+
+The drill rehearses sections 1 and 4 every year. Section 2 is worth reading through at the same time.
+
+## 7. Emergency access
+
+For someone you trust to see and download your library if you can't. It is off until you add a contact.
+
+- **You:** under **Settings › Backup & recovery › Emergency access**, add the person and choose a waiting period (1–30 days, default 7); this needs your password and a code. Their code is shown once: copy it, or print their letter (the kit can include one for each contact). **New code…** makes a new one and the old one stops working.
+- **They:** open the app's `/emergency` page and type the code. The request waits for the waiting period. You see a banner on every page and can **Deny** it, **Allow now**, or later **End access**, each after your password and a code.
+- **What they get:** a view-only app. They can browse, search, download and export everything. They can't change, delete, share or upload anything, or see your settings or activity, and every step they take is in your Activity under their name.
+- **Until the app is deployed** it only works where the app runs, on this laptop, and you are told in the app, not by email. If the app is gone, the kit's "If the app is gone" page and section 4 get the files back from S3.

@@ -33,11 +33,12 @@
 | `system/db-backups/{daily,monthly}/…`                 | `pg_dump` custom-format backups                            | Intelligent-Tiering                 |
 | `system/catalog/{userId}/…jsonl.gz`                   | Every file, its locations and origins                      | Intelligent-Tiering                 |
 | `system/integrity/{date}.json`                        | Weekly database ↔ S3 check results                         | Intelligent-Tiering                 |
+| `system/drills/{userId}/{date}-{drillId}.json`        | Restore drill reports                                      | Intelligent-Tiering                 |
 
 ## Data model
 
-- **Identity** (no row-level security, because sign-in must find users): `users`, `password_credentials`, `totp_credentials` (secret encrypted with AES-256-GCM), `recovery_codes` (argon2id), `passkeys`, `sessions` + `refresh_tokens` (single-use, reuse revokes the session), `audit_events`, and `share_links` (a visitor's link is looked up by its token before anyone is known; every owner query filters on `user_id`).
-- **Library** (row-level security on `user_id`): `assets` (one per unique content per user), `file_entries` (an asset placed in a folder; an asset can appear in many), `folders` (tree under a per-user root), `asset_origins` (every source path it was found at), `derivatives`, `upload_sessions`, `usage_snapshots`, `albums` + `album_items` (an album is one you made or a trip), `deleted_content` (content deleted for good), `duplicate_dismissals`, `people`, `faces` (512-d embeddings, HNSW cosine index), `face_rejections`, `user_settings`.
+- **Identity** (no row-level security, because sign-in must find users): `users`, `password_credentials`, `totp_credentials` (secret encrypted with AES-256-GCM), `recovery_codes` (argon2id), `passkeys`, `sessions` + `refresh_tokens` (single-use, reuse revokes the session), `audit_events`, `share_links` (a visitor's link is looked up by its token before anyone is known; every owner query filters on `user_id`), and `emergency_contacts` + `emergency_requests` (looked up by an emergency code before anyone is signed in, the same way).
+- **Library** (row-level security on `user_id`): `assets` (one per unique content per user), `file_entries` (an asset placed in a folder; an asset can appear in many), `folders` (tree under a per-user root), `asset_origins` (every source path it was found at), `derivatives`, `upload_sessions`, `usage_snapshots`, `albums` + `album_items` (an album is one you made or a trip), `deleted_content` (content deleted for good), `duplicate_dismissals`, `people`, `faces` (512-d embeddings, HNSW cosine index), `face_rejections`, `user_settings`, `restore_drills`.
 - **Reference data** (no user data, read-only for the app role): `places`, GeoNames "cities1000" (CC BY 4.0), loaded with `pnpm vault-admin load-places`.
 
 ## Browsing (Phase 2)
@@ -84,6 +85,47 @@ Access tokens are EdDSA JWTs valid for 10 minutes. Refresh tokens rotate on ever
 - **People.** A good new face (quality ≥ 0.25) joins a person when at least 3 of its 10 nearest assigned faces belong to them with similarity ≥ 0.55, unless you said it isn't them. The nightly `people-cluster` job (04:00 India time) groups the rest: a 20-nearest-neighbour graph from pgvector (edges ≥ 0.5), Chinese Whispers, then groups whose mean faces are at least 0.7 alike are combined (bursts of near-identical photos otherwise split one person into many: each copy's nearest neighbours are copies of itself), groups of 3 or more become people, and a group whose average face is within 0.6 of someone you named or hid joins them. People you have made your own (named, hidden, a favourite, given a relationship or a cover you chose) and faces you placed are never regrouped; "Not this person" is stored in `face_rejections` and always respected. Face circles in the app are CSS crops of the existing 1,080 px preview, so no face images are stored; they load only near the screen. A person's cover is the face you chose, else their best avatar: quality × size on that preview (up to 160 px) × alone in the photo (1, 0.85 with one other, 0.6 in a group) × not cut off at an edge × similarity to their average face. People whose average faces are at least 0.5 alike are suggested on a person's page as maybe the same person (often a side view); merging is yours to do, and "Not the same" is kept in `person_not_same`. Favourites and relationships (up to 8 labels) are columns on `people`. The nightly catalogue records each photo's named people and face boxes.
 - **Text in photos.** `ocr_text` is part of the search document at weight B (after names and places), so searching "invoice" or a PNR finds the receipt or ticket. The viewer shows the text under "Text in the photo".
 - **Trips.** The nightly `trips` job (04:15) walks each library in time order from home (`user_settings.home_place_id`, else the place with the most photos): photos more than 100 km away form a trip until a photo at home or a week with no photo away, together with photos from the same camera taken during it that have no location. A trip needs 5 items, 2 of them located. Each becomes an album of kind `trip` named after its main one or two places and its months, matched to the existing trip album sharing the most time with it, so ids, links and covers hold. A name you give it is kept (`name_kept`); a trip you delete is kept empty (`dismissed_at`) so it isn't made again; a renamed trip that no longer happens becomes an ordinary album. Trips aren't in the catalogue's album list, since they are found again after a rebuild.
+
+## Account continuity (Phase 2, M5)
+
+- **Status.** `GET /v1/continuity` gathers everything for Settings › Backup & recovery:
+  - **Library:** its size.
+  - **Last export:** the newest `export.finished` audit event. Both the browser and `vault export` record one with `POST /v1/continuity/exports`.
+  - **Kit:** when it was made, and why it's out of date (over a year old, recovery codes or a contact's code changed since, or a contact added since).
+  - **Drill:** the last run, its result, when the next is due, and any snooze.
+  - **Emergency access:** contacts and their open requests.
+  - **For the kit's "if the app is gone" page:** the bucket, region and AWS account (asked once with STS).
+- **Export in the browser.** `apps/web/src/lib/export/engine.ts` writes to a folder chosen with the File System Access API (Chrome, Edge).
+  - **Layout:** shared with the CLI (`packages/shared/src/export-layout.ts`). Each file goes once, under its first location; the others are listed in `catalogue.json`.
+  - **Writing a file:** it is streamed from its presigned link through the browser's writable stream, which keeps it in a temporary file until it is closed. It is hashed on the way (hash-wasm), and the stream is closed only when the size and SHA-256 match; otherwise it is aborted and removed. A bad hash is retried 3 times, then reported.
+  - **Resume:** a file already there at the right size is kept, and a different file at the same path is listed in `export-problems.txt`, never overwritten.
+  - **Dates:** browsers can't set file dates; `vault export` run into the same folder sets them and adds the other locations as hard links.
+- **Restore drill.** `POST /v1/continuity/drills` queues `restore-drill` on the maintenance queue. The worker saves each check (ok, warning or failed, with facts) as it goes and writes the report to S3:
+  1. **Backup:** the newest `system/db-backups/daily/*.dump` must be under 2 days old. It is `pg_restore`d (tables and rows only) into a throwaway `vault_drill_*` database, which is dropped after. Every file recorded up to the backup's newest must be in it.
+  2. **Catalogue:** the newest catalogue must be under 2 days old and list every file recorded before it.
+  3. **Originals:** 25 random originals (photos up to 10 MB, one video up to 50 MB, every source) are downloaded and SHA-256 checked.
+  4. **Integrity:** the weekly report must be under 8 days old and healthy.
+
+  The owner's own steps follow: a recovery code checked without using it up (`POST /v1/continuity/recovery-code/check`, 5 tries per 15 minutes), and a 20-file sample export. Finishing records `completed_at`, and the next drill is due a year later. Checks unfinished after 3 hours are shown as stopped (the worker restarted or the laptop was off), and a new drill can start.
+
+- **Emergency access.** A contact's code is 125 random bits (`MVEA-XXXXX-…`), shown once, stored as a SHA-256 and looked up by it.
+  - **Asking:** `POST /v1/auth/emergency` (rate-limited per address and per code) opens a request that waits `wait_days` (1–30, default 7). The owner can deny, allow it early, or end it; each answer needs the password and a second factor, and each is an audit event.
+  - **Once open:** the same call returns a session whose access token carries `ecid` (the contact). Refresh keeps it, and it ends when the request is ended or the contact removed (`sessions.emergency_contact_id` cascades).
+  - **View-only:** `requireAuth` allows such a session GET and HEAD, `POST /v1/downloads` and logout. It refuses Activity, sharing, continuity, security settings, uploads and processing entirely; a test sweeps the router so new routes are covered. The web app hides the controls too (`useAccess()`) and keeps emergency sessions off the owner-only pages in `src/proxy.ts`.
+  - **Activity:** events from such a session carry `metadata.emergency` with the contact's name.
+- **Scheduled maintenance.** The schedules live in `apps/api/src/workers/schedule.ts`: the backup, catalogue, Trash purge, people and trips nightly, and integrity weekly. A scheduler keeps only its next run, so on start the worker also queues any job whose last completed run is older than its period: the laptop is usually off at night.
+
+## Local development
+
+`pnpm dev` (`scripts/dev.ts`) does every step in order, and stops before changing anything if the API or the web app is already running:
+
+1. It starts Docker Desktop if it isn't running.
+2. It starts Postgres and Redis. Migrations not yet applied are applied, after a `pg_dump` to `reports/`.
+3. It updates the worker's image if the code changed. A fingerprint of the API, CLI and package sources is stored as an image label. When it differs, `docker/api-refresh.Dockerfile` copies the source onto a fixed base image (`memory-vault-api:base`); only new packages are fetched, and those once, from a build cache.
+4. It starts the ML service and the worker, and stops the API container if it is running.
+5. It runs the API (`tsx watch`) and the web app (`next dev`) in the terminal.
+
+`pnpm dev:stop` stops the Docker services. A full image build is `docker compose --profile app build api`.
 
 ## Upload flow
 

@@ -47,8 +47,8 @@ Runs on localhost for now; media via short-lived presigned S3 URLs (CloudFront a
 | M1 Browse                                  | done (checked by the owner 2026-11-25) |
 | M2 Upload, video, downloads, motion photos | done (owner moved on 2026-11-25)       |
 | M3 Organise, share and protect             | done (owner moved on 2026-11-27)       |
-| M4 People, OCR, trips                      | built, awaiting check-in               |
-| M5 Account continuity                      | todo                                   |
+| M4 People, OCR, trips                      | done (owner moved on 2026-12-05)       |
+| M5 Account continuity                      | built, awaiting check-in               |
 | M6 Stats, cost, encrypted folders          | todo                                   |
 
 M0 delivered: `apps/web` (Next.js 16, Tailwind 4 with the shared design tokens, light/dark/system themes); sign-in with password + authenticator code, recovery code or passkey; tokens only in httpOnly cookies, renewed by `src/proxy.ts`; the app shell with every section in place; Settings › Security (passkeys and security keys: add, rename, remove; authenticator replacement and new recovery codes, both behind a fresh password + second-factor check; signed-in devices with sign out). Checked end to end in headless Chrome with a virtual authenticator against a throwaway API and test database.
@@ -104,6 +104,42 @@ People refinements (2026-12-05, after the M4 check-in):
 - **Same person, or not:** a person's page suggests people whose faces are on average ≥ 0.5 alike (often them from the side); "Same person" merges, "Not the same" stops the suggestion. "Same person as…" lists them first. Your largest person gets 5 suggestions (groups of 3–42 photos).
 - **Faster page:** face crops load only near the screen; the page used to fetch all ~500 face previews (~100 KB each) on open.
 - **Migration** `people_details` applied to the real database after a backup (`reports/db-before-people-details.dump`).
+
+M5 delivered (2026-12-10):
+
+- **Settings › Backup & recovery** has four cards: Export to a drive, Emergency kit, Emergency access and Restore drill. A dot on Settings means something needs you: the drill is due, or the kit is out of date. When the drill is due, a slim banner above Photos offers "Start drill" or "In a week".
+- **Export to a drive (in the browser):** in Chrome or Edge you pick a folder on your drive. Before anything starts, the card shows the size and the AWS download cost (the first 100 GB a month are free).
+  - **Layout:** the same as `vault export`. Each file is written once, in the first folder it was found in; `catalogue.json` and the README list its other locations and dates. Writing a copy per location would add 78 GB, because 11,445 files are in more than one place and a browser can't make hard links. Running `vault export` into the same folder later adds the other locations as hard links and sets the real file dates.
+  - **Checks:** each file is SHA-256 checked as it is written (on the page with hash-wasm, rather than in a Web Worker as planned) and retried 3 times; a file only appears once it is complete.
+  - **Resume and conflicts:** running it again carries on where it left off. A different file already at the same path is never overwritten: it is listed in `export-problems.txt` and on the card.
+  - **While it runs:** you can keep browsing, with a progress pill in the side menu. Firefox and Safari show the `vault export` command instead.
+- **Emergency kit:** a print page, to print or save as a PDF.
+  - **Your kit:** the app's address with a QR code, your email, a blank line for your password, and new recovery codes if you chose them.
+  - **If the app is gone:** the AWS account, bucket, region and your user ID, what is stored where, and the three ways back.
+  - **A letter per emergency contact:** with a new code for them.
+  - Codes exist only on that page, in memory; a reload shows "Nothing to print".
+- **Restore drill** (yearly, about 10 minutes of your time):
+  - **Automatic checks** on the worker: last night's backup restored into a scratch database and compared, the catalogue read, 25 random originals downloaded and SHA-256 checked, and the weekly integrity report read.
+  - **Your steps:** one recovery code from the kit, checked but not used up, and a 20-file sample export, each file checked.
+  - `pnpm vault-admin restore-drill` runs the checks from a terminal. On a slow home line they take longer than 10 minutes: the whole backup and about 80 MB of originals are downloaded.
+- **Emergency access** (off until you add someone):
+  - **Contacts:** each gets a code shown once (`MVEA-…`, only its SHA-256 kept) and a waiting period of 1–30 days (default 7).
+  - **When they ask:** a banner shows on every page. You can deny, allow now or end access, each after your password and a code; otherwise access opens when the wait is over.
+  - **Their access is view-only:** browse, search, download and export. They can't change, share, upload, or see Settings or Activity, and the API refuses everything else (one rule in `requireAuth`, checked by a test that sweeps every route).
+  - **Logging:** Activity names them on every event.
+  - **Limits for now:** it works only on this laptop until the app is deployed, and you are told in the app, not by email (SES comes with deployment).
+- **One command:** `pnpm dev` starts Docker Desktop, the Docker services, the API and the web app. It applies new migrations after a backup and updates the worker's image when its code has changed (from a fixed base image, with a package cache, so no slow full rebuild).
+- **Migration** `continuity` applied to the real database after a backup (`reports/db-before-m5-continuity-2026-12-05.dump`).
+- **First real drill** (2026-12-10): passed.
+  - **Backup:** 84.6 MB, restored into a scratch database with 20,150 files, 32,693 locations and 13 albums, nothing missing.
+  - **Catalogue:** 20,150 files.
+  - **Originals:** 25 (82.5 MB, 3 sources, including a video), all matching.
+  - **Integrity:** 20,150 recorded = 20,150 in S3.
+- **Found by the first drill, fixed:**
+  - **Nightly jobs that never ran:** they run 01:30–04:15 India time, when the laptop is usually off. Re-registering the schedule on start replaced the overdue run, so the catalogue was 11 days old and the integrity report 16. The worker now runs on start whatever it missed.
+  - **Reports refused by Object Lock:** the bucket refuses a write without a checksum, which the integrity and drill reports lacked. Tests now use an S3 client that refuses the same way.
+  - **Trash counted as a problem:** the integrity check left Trash out, so its 235 originals (kept 30 days so they can be restored) showed as "not in the library". Trash is now checked like everything else.
+- **Later:** email notices for emergency requests (SES, with deployment); the native folder picker to be tried with your drive at check-in.
 
 Core (from the brief): browse, timeline, map, search and filters, folders, zip download, upload with progress, video playback (HLS + Vidstack), sharing links, statistics, People (faces), passkey sign-in screens.
 
@@ -177,6 +213,13 @@ Expo dev builds, approval-based sync, trip detection, junk review, native passke
 | 2026-12-05 | Automatic cover: quality × size on the preview (to 160 px) × alone-ness × not cut off × typicality       | Quality stopped growing at 100 px, so small faces in group photos won: 149 of 200 main covers were group photos, median 78 px                  |
 | 2026-12-05 | A favourite, a relationship or a chosen cover settles a person like a name: never regrouped              | The owner has made them their own; regrouping must not dissolve them                                                                           |
 | 2026-12-05 | People whose mean faces are ≥ 0.5 alike are suggested as maybe one person, never merged on their own     | Side views sit at 0.5–0.7 from the same face; below 0.6 automatic merging would also join different people                                     |
+| 2026-12-05 | Browser export writes each file once, in its first folder; other locations listed in the catalogue       | 11,445 files are in more than one place: +78 GB as copies, and browsers can't hard-link. `vault export` adds them as links later               |
+| 2026-12-05 | Emergency access: opt-in, a waiting period you can deny (default 7 days), view-only, every step logged   | "Only I can access my files" stays true unless you add someone, and even then you can say no                                                   |
+| 2026-12-05 | View-only enforced once, in `requireAuth`, by an allowlist; a test sweeps every route                    | Routes added later are refused for emergency access by default                                                                                 |
+| 2026-12-05 | The emergency kit is a print page in the browser; secrets are never stored                               | No PDF dependency; nothing secret at rest                                                                                                      |
+| 2026-12-05 | The drill restores the real nightly backup into a scratch database                                       | Proves a backup comes back, not just that it exists                                                                                            |
+| 2026-12-10 | Scheduled maintenance catches up when the worker starts                                                  | The laptop is usually off at night, when it is scheduled                                                                                       |
+| 2026-12-10 | `pnpm dev`: API on the host (reloads), worker in Docker, image refreshed from a fixed base               | One command; no full image rebuild (packages downloaded again) over a slow line                                                                |
 
 ## Open questions
 
