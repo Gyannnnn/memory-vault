@@ -25,6 +25,11 @@ const pairs: [ColorRole, ColorRole, number][] = [
   ['keep', 'surface', 3],
   ['skip', 'surface', 3],
   ['focus', 'background', 3],
+  // Chart marks are graphics (WCAG 1.4.11); the tier ramp's faintest step only needs to show (2:1).
+  ['chartMark', 'surface', 3],
+  ['chartNeutral', 'surface', 3],
+  ['chartTier1', 'surface', 2],
+  ['chartTier4', 'surface', 2],
   // Navigation icon tiles: the glyph is a graphic, so 3:1 (WCAG 1.4.11).
   ...(
     [

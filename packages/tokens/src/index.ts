@@ -41,6 +41,17 @@ const lightColors = {
   tintGray: '#6B7280',
   tintSlate: '#475569',
   onTint: '#FFFFFF',
+  /**
+   * Charts (Storage page): one teal for magnitude, and an ordinal teal ramp for S3's access
+   * tiers, dearest first (darkest in light mode, lightest in dark). Checked with the dataviz
+   * skill's validator: monotone lightness, visible steps, the end nearest the surface ≥ 2:1.
+   */
+  chartMark: '#0D9488',
+  chartTier1: '#134E4A',
+  chartTier2: '#0F766E',
+  chartTier3: '#0D9488',
+  chartTier4: '#14B8A6',
+  chartNeutral: '#71717A',
 } as const;
 
 export type ColorRole = keyof typeof lightColors;
@@ -82,6 +93,12 @@ const darkColors: Record<ColorRole, string> = {
   tintGray: '#6B7280',
   tintSlate: '#52525B',
   onTint: '#FFFFFF',
+  chartMark: '#0D9488',
+  chartTier1: '#5EEAD4',
+  chartTier2: '#14B8A6',
+  chartTier3: '#0D9488',
+  chartTier4: '#0F766E',
+  chartNeutral: '#8B8B94',
 };
 
 export const tokens = {
