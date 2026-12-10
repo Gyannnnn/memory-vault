@@ -65,6 +65,7 @@ pnpm vault phone stage-pending --source phone:s21fe --for streams   # phone vide
 # Your whole vault in a folder: original folders, names and dates, each file SHA-256 checked (resumable).
 # Also in the app (Chrome or Edge): Settings › Backup & recovery › Export to a drive.
 pnpm vault export /path/to/folder
+pnpm vault decrypt "/path/to/folder/Locked folders (encrypted)"   # locked folders, with each one's passphrase or recovery key
 
 # Upkeep
 pnpm vault-admin integrity | backup | catalog | rebuild-index

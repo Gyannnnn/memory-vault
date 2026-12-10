@@ -48,8 +48,8 @@ Runs on localhost for now; media via short-lived presigned S3 URLs (CloudFront a
 | M2 Upload, video, downloads, motion photos | done (owner moved on 2026-11-25)       |
 | M3 Organise, share and protect             | done (owner moved on 2026-11-27)       |
 | M4 People, OCR, trips                      | done (owner moved on 2026-12-05)       |
-| M5 Account continuity                      | built, awaiting check-in               |
-| M6 Stats, cost, encrypted folders          | todo                                   |
+| M5 Account continuity                      | done (owner moved on 2026-12-10)       |
+| M6 Stats, cost, encrypted folders          | built, awaiting check-in               |
 
 M0 delivered: `apps/web` (Next.js 16, Tailwind 4 with the shared design tokens, light/dark/system themes); sign-in with password + authenticator code, recovery code or passkey; tokens only in httpOnly cookies, renewed by `src/proxy.ts`; the app shell with every section in place; Settings › Security (passkeys and security keys: add, rename, remove; authenticator replacement and new recovery codes, both behind a fresh password + second-factor check; signed-in devices with sign out). Checked end to end in headless Chrome with a virtual authenticator against a throwaway API and test database.
 
@@ -141,6 +141,46 @@ M5 delivered (2026-12-10):
   - **Trash counted as a problem:** the integrity check left Trash out, so its 235 originals (kept 30 days so they can be restored) showed as "not in the library". Trash is now checked like everything else.
 - **Later:** email notices for emergency requests (SES, with deployment); the native folder picker to be tried with your drive at check-in.
 
+M6 delivered (2026-12-10):
+
+- **Storage page** (Library › Storage):
+  - **Headline figures:** files and size, space used of the quota, the estimated monthly cost, and what de-duplication saved.
+  - **Breakdowns:** the library by kind, year and source; S3 tiers with each kind of object's monthly cost; growth by month; Trash and locked folders.
+  - **Charts:** plain HTML bars in one validated teal, with a tooltip on hover and keyboard focus, and each chart's numbers as a table.
+- **Space used is recounted:** `storage_used_bytes` only ever grew, because deleting for good never took anything off. It read 127.81 GB against 127.51 GB actually stored.
+  - A daily `usage` job now recounts it and records the day's size. Its first run fills in earlier months from upload dates.
+  - Trash purge now takes what it deletes off the total.
+- **Tiers and cost:**
+  - A daily `inventory-import` job reads the newest S3 Inventory report into `storage_reports`. The manifest and data files are checked against their MD5s. Totals are kept per kind of object and Intelligent-Tiering tier, with older versions apart.
+  - Until the first report arrives, the tiers are estimated from upload dates, and the page says so.
+  - Prices are ap-south-1's, from the 2026-12-10 price list.
+- **Locked folders** (Library › Locked): end-to-end encrypted, for new uploads.
+  - **Making one:** a name and a passphrase. A recovery key (`MVRK-…`) is then shown once, to print or copy, and the dialog stays until you confirm it's saved. Folder names aren't encrypted, and the dialog says so.
+  - **Encryption:** files are encrypted in the browser before they leave it, so S3, the server and every backup hold only ciphertext.
+  - **Opening one:** with the passphrase or the recovery key. Keys live in memory only. They go on Lock now, on leaving the locked pages, after 10 idle minutes, or on a reload.
+  - **Inside:**
+    - decrypted thumbnails;
+    - a viewer for photos, video, audio and PDF;
+    - downloads checked against their SHA-256;
+    - add or drop files: resumable, with "Already in this folder" reported rather than dropped silently;
+    - delete and restore (Recently deleted, 30 days);
+    - change the passphrase, or make a new recovery key (each after your password and a code);
+    - rename, and delete a folder once it's empty.
+  - **Kept apart:** search, People, text in photos, the map and the timeline never see them. Emergency contacts see folder names and counts only.
+  - **Backups:**
+    - The browser export and `vault export` write them encrypted, with `folder.json` and a README that documents the format.
+    - `vault decrypt` opens them with the passphrase or the recovery key, from an export or a copy of the bucket.
+    - The kit says where they are and what opens them.
+    - The integrity check, `rebuild-index` and Activity cover them.
+- **Polish:**
+  - **Accessibility:** axe-core ran on every main page, on desktop and phone, in light and dark. It found one problem (the account button's name), now fixed; there are no violations left.
+  - **Keyboard:** buttons and tiles showed no focus, because Tailwind 4's `outline-none` also turns the focus outline off. This is fixed everywhere. Closing the viewer now returns focus to the tile you opened.
+  - **Script size:** the video player loads only when a video is opened. Grid pages now load 324 KB of script instead of 590 KB, and the map 616 KB instead of 882 KB (compressed).
+  - **Scrubber:** the timeline scrubber starts where the photos start, so it no longer covers a banner.
+- **Migrations** `storage_stats` and `locked_folders` applied to the real database, each after a backup in `reports/` (`db-before-20261210090000_storage_stats.dump`, `db-before-20261210120000_locked_folders.dump`).
+- **Your steps in AWS** (about 10 minutes, [docs/setup/phase-2-aws-m6.md](docs/setup/phase-2-aws-m6.md)): turn on S3 Inventory and update the app's policy. `pnpm aws:verify` checks both. Until then the tiers are estimates, and locked files 30 days in Recently deleted wait.
+- **Still to see on the real library** (Docker Desktop was off at the end): the first `usage` run, which should bring space used to about 127.51 GB, and the refreshed worker image. Both happen on the next `pnpm dev`.
+
 Core (from the brief): browse, timeline, map, search and filters, folders, zip download, upload with progress, video playback (HLS + Vidstack), sharing links, statistics, People (faces), passkey sign-in screens.
 
 Accepted feature suggestions (2026-11-24, all yes):
@@ -220,6 +260,14 @@ Expo dev builds, approval-based sync, trip detection, junk review, native passke
 | 2026-12-05 | The drill restores the real nightly backup into a scratch database                                       | Proves a backup comes back, not just that it exists                                                                                            |
 | 2026-12-10 | Scheduled maintenance catches up when the worker starts                                                  | The laptop is usually off at night, when it is scheduled                                                                                       |
 | 2026-12-10 | `pnpm dev`: API on the host (reloads), worker in Docker, image refreshed from a fixed base               | One command; no full image rebuild (packages downloaded again) over a slow line                                                                |
+| 2026-12-10 | Locked folders: encrypted in the browser; folder key wrapped by Argon2id(passphrase) and recovery key    | S3, the server and backups hold only ciphertext; a forgotten passphrase isn't the end (owner's choice of a recovery key per folder)            |
+| 2026-12-10 | Locked folders take new uploads only                                                                     | Owner's choice. Moving existing photos in would leave their unencrypted versions in S3 for 30 more days (Object Lock)                          |
+| 2026-12-10 | Locked folder names aren't encrypted; emergency contacts see names and counts, never a key               | Lists, the kit and Activity can name a folder without its key; contacts stay locked out (owner's choice)                                       |
+| 2026-12-10 | `folder.json` (the wrapped folder key) is stored beside the files in S3                                  | With the recovery key, S3 alone is enough to decrypt them, even with the app and database gone                                                 |
+| 2026-12-10 | MVLK1: 4 MiB AES-GCM chunks bound to header, number and last flag; same bytes for the same file          | Cut, reordered or swapped chunks are detected; an interrupted upload resumes with identical parts                                              |
+| 2026-12-10 | Storage tiers from S3 Inventory (daily, all versions); estimated from upload dates until then            | Owner's choice; S3's only per-object record of the Intelligent-Tiering tier; under 1 cent a month                                              |
+| 2026-12-10 | Space used recounted daily from the library, not only added to                                           | Deleting for good never took anything off: 127.81 GB recorded against 127.51 GB stored                                                         |
+| 2026-12-10 | No `outline-none` on an element that draws its own focus outline; the video player loaded on demand      | In Tailwind 4 it also turns `focus-visible:outline-*` off; the player was 266 KB of every grid page's script                                   |
 
 ## Open questions
 

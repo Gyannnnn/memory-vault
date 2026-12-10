@@ -30,15 +30,19 @@
 | `users/{userId}/streams/{sha256}/{360,720,1080}p.mp4` | Video renditions for streaming (fragmented MP4, HLS)       | Intelligent-Tiering                 |
 | `users/{userId}/streams/{sha256}/motion.mp4`          | A motion photo's clip, H.264                               | Intelligent-Tiering                 |
 | `users/{userId}/inbox/…`                              | Files dropped in directly; indexed and moved by the worker | —                                   |
+| `users/{userId}/locked/{folderId}/folder.json`        | A locked folder's name and wrapped key (its key bundle)    | Intelligent-Tiering                 |
+| `users/{userId}/locked/{folderId}/{fileId}.mvlk`      | A locked file, encrypted in the browser (MVLK1)            | Intelligent-Tiering                 |
+| `users/{userId}/locked/{folderId}/{fileId}.thumb`     | Its thumbnail, encrypted with the file's key               | Intelligent-Tiering                 |
 | `system/db-backups/{daily,monthly}/…`                 | `pg_dump` custom-format backups                            | Intelligent-Tiering                 |
 | `system/catalog/{userId}/…jsonl.gz`                   | Every file, its locations and origins                      | Intelligent-Tiering                 |
 | `system/integrity/{date}.json`                        | Weekly database ↔ S3 check results                         | Intelligent-Tiering                 |
 | `system/drills/{userId}/{date}-{drillId}.json`        | Restore drill reports                                      | Intelligent-Tiering                 |
+| `system/inventory/{bucket}/vault-daily/…`             | Daily S3 Inventory reports, written by S3                  | As S3 writes them                   |
 
 ## Data model
 
 - **Identity** (no row-level security, because sign-in must find users): `users`, `password_credentials`, `totp_credentials` (secret encrypted with AES-256-GCM), `recovery_codes` (argon2id), `passkeys`, `sessions` + `refresh_tokens` (single-use, reuse revokes the session), `audit_events`, `share_links` (a visitor's link is looked up by its token before anyone is known; every owner query filters on `user_id`), and `emergency_contacts` + `emergency_requests` (looked up by an emergency code before anyone is signed in, the same way).
-- **Library** (row-level security on `user_id`): `assets` (one per unique content per user), `file_entries` (an asset placed in a folder; an asset can appear in many), `folders` (tree under a per-user root), `asset_origins` (every source path it was found at), `derivatives`, `upload_sessions`, `usage_snapshots`, `albums` + `album_items` (an album is one you made or a trip), `deleted_content` (content deleted for good), `duplicate_dismissals`, `people`, `faces` (512-d embeddings, HNSW cosine index), `face_rejections`, `user_settings`, `restore_drills`.
+- **Library** (row-level security on `user_id`): `assets` (one per unique content per user), `file_entries` (an asset placed in a folder; an asset can appear in many), `folders` (tree under a per-user root), `asset_origins` (every source path it was found at), `derivatives`, `upload_sessions`, `usage_snapshots`, `albums` + `album_items` (an album is one you made or a trip), `deleted_content` (content deleted for good), `duplicate_dismissals`, `people`, `faces` (512-d embeddings, HNSW cosine index), `face_rejections`, `user_settings`, `restore_drills`, `storage_reports` (an account's share of each S3 Inventory report), `locked_folders` + `locked_files` (only names, sizes and ciphertext: see Locked folders).
 - **Reference data** (no user data, read-only for the app role): `places`, GeoNames "cities1000" (CC BY 4.0), loaded with `pnpm vault-admin load-places`.
 
 ## Browsing (Phase 2)
@@ -113,7 +117,59 @@ Access tokens are EdDSA JWTs valid for 10 minutes. Refresh tokens rotate on ever
   - **Once open:** the same call returns a session whose access token carries `ecid` (the contact). Refresh keeps it, and it ends when the request is ended or the contact removed (`sessions.emergency_contact_id` cascades).
   - **View-only:** `requireAuth` allows such a session GET and HEAD, `POST /v1/downloads` and logout. It refuses Activity, sharing, continuity, security settings, uploads and processing entirely; a test sweeps the router so new routes are covered. The web app hides the controls too (`useAccess()`) and keeps emergency sessions off the owner-only pages in `src/proxy.ts`.
   - **Activity:** events from such a session carry `metadata.emergency` with the contact's name.
-- **Scheduled maintenance.** The schedules live in `apps/api/src/workers/schedule.ts`: the backup, catalogue, Trash purge, people and trips nightly, and integrity weekly. A scheduler keeps only its next run, so on start the worker also queues any job whose last completed run is older than its period: the laptop is usually off at night.
+- **Scheduled maintenance.** The schedules live in `apps/api/src/workers/schedule.ts`: the backup, catalogue, Trash purge, people, trips and usage nightly, the inventory import at noon, and integrity weekly. A scheduler keeps only its next run, so on start the worker also queues any job whose last completed run is older than its period: the laptop is usually off at night.
+
+## Storage and cost (Phase 2, M6)
+
+- **`GET /v1/stats`** feeds the Storage page:
+  - the library by kind, taken year and source;
+  - what de-duplication saved: every extra copy found in the sources, at its size;
+  - Trash, previews and streams, locked folders (totals only) and the quota;
+  - growth by month, from `usage_snapshots`;
+  - S3 tiers and the monthly cost.
+- **Space used.** Uploads add to `users.storage_used_bytes` as before. The daily `usage` job (04:30 India time) recounts it from the library: verified and missing originals, Trash included, plus stored locked files. It also records the day's size in `usage_snapshots`; its first run fills in a size per month from upload dates. Trash purge and the locked-folder purge take what they delete off the total.
+- **Tiers.** S3 Inventory delivers a daily CSV report of every object version, with its size and Intelligent-Tiering access tier, to `system/inventory/{bucket}/vault-daily/` ([setup](setup/phase-2-aws-m6.md)). `S3_INVENTORY_BUCKET` and `S3_INVENTORY_PREFIX` move it elsewhere.
+  - **Reading it:** the `inventory-import` job (noon India time) finds the newest `manifest.json` and checks it against `manifest.checksum`. It streams each `.csv.gz` (each checked against its MD5) using the manifest's column list.
+  - **What it keeps:** for each account, bytes and objects per kind (originals, previews, locked, other) × tier, with older versions apart. They go in `storage_reports`, once per report.
+  - **Before the first report:** tiers are estimated from upload dates (30 and 90 days), and the page says so.
+- **Cost.** `packages/shared/src/pricing.ts` holds the ap-south-1 prices: Intelligent-Tiering per tier, monitoring per 1,000 objects of 128 KB or more, and S3 Inventory. The monthly estimate is each tier's GB × its price, plus monitoring and the older versions. The settled figure assumes everything has moved to Archive Instant.
+- **`pnpm aws:verify`** also checks that the `vault-daily` inventory exists and how old its newest report is.
+
+## Locked folders (Phase 2, M6)
+
+Opt-in, end-to-end encrypted folders. Files are encrypted in the browser before upload, so the API, Postgres, S3 and the backups never see a file's contents or name; only folder names are plain text. They are a separate area: search, People, text in photos, the map, the timeline and share links never see them.
+
+- **Keys** (`packages/shared/src/locked/`, WebCrypto plus hash-wasm, the same code in the browser and Node):
+  - **Folder key:** 32 random bytes, sealed (AES-256-GCM) twice into the folder's key bundle:
+    - by Argon2id of the passphrase (64 MiB, 3 passes, 16-byte salt);
+    - by HKDF of the recovery key, 32 random bytes shown as `MVRK-` and 52 Crockford base32 characters.
+  - **Derived keys:** HKDF from the folder key gives the key that seals each file's own random key, the dedup key, and a proof. The API keeps only the proof's SHA-256, and a key change must present the proof, so only someone who opened the folder can change its keys.
+  - **Per file:** a random file key, and its metadata (name, type, size, SHA-256, date, dimensions) sealed with it. Its dedup tag is an HMAC of its SHA-256, so the same file isn't added to a folder twice without the server learning which file it is.
+- **MVLK1 objects:** `MVLK`, a version byte, and a JSON header (folder, file, wrapped key, sealed metadata, chunk size). The file follows in 4 MiB AES-GCM chunks.
+  - **Nonce:** the chunk number.
+  - **Additional data:** the header's SHA-256, the chunk number and a last-chunk flag. Cutting, reordering or swapping chunks between files fails to decrypt.
+  - **Resuming:** the same file under the same key gives the same bytes, so an interrupted multipart upload resumes.
+  - **Format notes:** the export README documents the format fully, so the files can be decrypted without this code.
+- **Storage.** Each folder's `folder.json` (its name and key bundle) is written to S3 before any of its files, beside them. With the recovery key, S3 alone is enough. Each file is `{fileId}.mvlk` and `{fileId}.thumb` (a browser-made thumbnail, encrypted).
+- **Tables** (row-level security):
+  - **`locked_folders`:** name (plain text, so lists, the kit and Activity can show it), key bundle, deleted.
+  - **`locked_files`:** tag, sizes, S3 keys, wrapped key, sealed metadata, header SHA-256, upload state, deleted.
+- **API** (`/v1/locked`):
+  - **Folders:** list, create, rename, delete and restore (delete only once a folder holds no files).
+  - **Key bundle:** a passphrase or recovery-key change needs the proof and a step-up (password and second factor), and rewrites `folder.json`.
+  - **Uploads:** check tags; uploads that check the quota and resume by tag, with presigned parts and a thumbnail. Completion checks the size, the S3 checksum and the stored header, then adds to space used.
+  - **Files:** list (with thumbnail links), content links, delete and restore.
+  - **Emergency sessions:** the folder list only, names and counts, never a bundle.
+- **Web** (`/locked`, `/locked/{id}`, `src/components/locked/`, `src/lib/locked/`):
+  - **Unlocking:** Argon2id runs in a Web Worker. Keys stay in a React context in memory, never stored. They are dropped on Lock now, on leaving the locked pages, after 10 idle minutes (paused while uploads run) and on reload.
+  - **Showing files:** thumbnails and metadata are decrypted 4 at a time. The viewer decrypts files up to 1 GiB into a Blob for photos, video, audio and PDF. Downloads are decrypted and SHA-256 checked.
+  - **Uploads:** each file is hashed, tagged, encrypted part by part and sent straight to S3, 2 at a time. Each ends as added, already in the folder, or failed with its reason.
+- **Upkeep:**
+  - Recently deleted is purged after 30 days by `trash-purge`: delete markers, as with Trash. Unfinished uploads are aborted.
+  - The integrity check lists `locked/` and checks every stored file and `folder.json`.
+  - `rebuild-index` restores them from `folder.json` and each `.mvlk` header.
+  - Activity records creation, renames, key changes, deletions and restores.
+- **CLI.** `vault export` writes `Locked folders (encrypted)/{name} ({id[0:8]})/` with `folder.json`, the `.mvlk` files and a README; the browser export does the same. `vault decrypt <folder>` asks for each folder's passphrase or recovery key and writes the files, under their names and dates, into `Decrypted/` inside it. Each file is SHA-256 checked, and the run resumes. It also works on an `aws s3 sync` copy of `users/{id}/locked/`.
 
 ## Local development
 

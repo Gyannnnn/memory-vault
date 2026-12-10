@@ -19,6 +19,7 @@ What to do when something is lost. In every scenario the original files in S3 ar
 | Yearly restore drill                                                                      | Backups that wouldn't actually restore  | Settings › Backup & recovery › Restore drill; `system/drills/…` |
 | Printed emergency kit                                                                     | Losing your password, phone or this app | On paper, somewhere safe                                        |
 | Emergency access (opt-in)                                                                 | You being unable to get in yourself     | Settings › Backup & recovery › Emergency access                 |
+| Locked folders: a printed recovery key per folder, and `folder.json` beside the files     | A forgotten passphrase; losing the app  | Printed key; `users/{userId}/locked/{folderId}/folder.json`     |
 
 ## 1. Restore the database from a backup
 
@@ -135,6 +136,8 @@ for line in sys.stdin:
 
 Files with `takenAt` and `origins[].modifiedAt` keep their original timestamps in the catalogue if you need to restore them with `touch -d`.
 
+Locked folders are written encrypted, under `Locked folders (encrypted)/` in an export. Section 8 decrypts them.
+
 ## 5. Check health at any time
 
 ```bash
@@ -173,3 +176,22 @@ For someone you trust to see and download your library if you can't. It is off u
 - **They:** open the app's `/emergency` page and type the code. The request waits for the waiting period. You see a banner on every page and can **Deny** it, **Allow now**, or later **End access**, each after your password and a code.
 - **What they get:** a view-only app. They can browse, search, download and export everything. They can't change, delete, share or upload anything, or see your settings or activity, and every step they take is in your Activity under their name.
 - **Until the app is deployed** it only works where the app runs, on this laptop, and you are told in the app, not by email. If the app is gone, the kit's "If the app is gone" page and section 4 get the files back from S3.
+
+## 8. Locked folders
+
+A locked folder's files are encrypted in your browser before they are uploaded. S3, the database, the backups and exports hold only ciphertext, apart from folder names. Two things open a folder: its passphrase and its recovery key (`MVRK-…`, printed when you made the folder). **Without one of them, nobody can open it, you included: there is no reset.**
+
+- **Forgot the passphrase:** type the recovery key into the folder's passphrase box (case and spaces don't matter). Then use the folder's menu › **Change passphrase**.
+- **Lost the recovery key, still know the passphrase:** open the folder, then menu › **New recovery key**, and print it. The old key stops working.
+- **Database lost:** `pnpm vault-admin rebuild-index` (section 2) also restores locked folders and their files, from each folder's `folder.json` and each file's header in S3. Files that were in Recently deleted come back as ordinary files, because that is kept only in the database.
+- **A file deleted from a locked folder by mistake:** it stays in that folder's **Recently deleted** for 30 days. After that it is removed like a Trash item, and its S3 versions stay for 30 more days (section 3b, with the key under `users/{userId}/locked/`).
+- **The app is gone:** decrypt an export, or a copy of the bucket:
+
+  ```bash
+  pnpm vault decrypt "/path/to/export/Locked folders (encrypted)"
+  # or, from S3 alone:
+  aws s3 sync s3://BUCKET/users/{userId}/locked/ ./locked --profile <admin>
+  pnpm vault decrypt ./locked
+  ```
+
+  It asks for each folder's passphrase or recovery key (press Enter to skip one). It writes the files, with their names and dates, into a `Decrypted` folder inside each folder, and checks each against its SHA-256. Running it again carries on, and anything that fails is listed in `decrypt-problems.txt`. The README in an export describes the format fully, so the files can be decrypted even without this code.
