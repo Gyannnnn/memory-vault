@@ -181,6 +181,11 @@ M6 delivered (2026-12-10):
 - **Your steps in AWS** (about 10 minutes, [docs/setup/phase-2-aws-m6.md](docs/setup/phase-2-aws-m6.md)): turn on S3 Inventory and update the app's policy. `pnpm aws:verify` checks both. Until then the tiers are estimates, and locked files 30 days in Recently deleted wait.
 - **Still to see on the real library** (Docker Desktop was off at the end): the first `usage` run, which should bring space used to about 127.51 GB, and the refreshed worker image. Both happen on the next `pnpm dev`.
 
+M6 follow-up (2026-12-13):
+
+- **Map never blank.** The blank map was the browser, not the app: Brave had turned graphics acceleration off (WebGL unavailable), so MapLibre couldn't start. The map now checks for WebGL2 first and otherwise draws the same clusters with Leaflet on OpenStreetMap tiles, with a note and "Try the full map". It also switches when the graphics context is lost for good or the vector map's style doesn't download. The viewer's place map is now a still picture of map tiles, so it never needs WebGL.
+- **Search.** One Filters button (type, favourites, order, year, people, place, camera, source) opens a side panel; filters in use show as removable chips. With nothing typed the page shows people, places, categories (favourites, videos, screenshots, WhatsApp, documents, camera), years, each with a photo, and recent uploads. New: `GET /v1/search/explore`, and `order=oldest` on search.
+
 Core (from the brief): browse, timeline, map, search and filters, folders, zip download, upload with progress, video playback (HLS + Vidstack), sharing links, statistics, People (faces), passkey sign-in screens.
 
 Accepted feature suggestions (2026-11-24, all yes):
@@ -268,6 +273,9 @@ Expo dev builds, approval-based sync, trip detection, junk review, native passke
 | 2026-12-10 | Storage tiers from S3 Inventory (daily, all versions); estimated from upload dates until then            | Owner's choice; S3's only per-object record of the Intelligent-Tiering tier; under 1 cent a month                                              |
 | 2026-12-10 | Space used recounted daily from the library, not only added to                                           | Deleting for good never took anything off: 127.81 GB recorded against 127.51 GB stored                                                         |
 | 2026-12-10 | No `outline-none` on an element that draws its own focus outline; the video player loaded on demand      | In Tailwind 4 it also turns `focus-visible:outline-*` off; the player was 266 KB of every grid page's script                                   |
+| 2026-12-13 | Map: MapLibre when WebGL2 works, else Leaflet on raster tiles; also when the vector style won't load     | With graphics acceleration off (Brave/Chrome after a GPU crash) the map was blank; now there is always a map                                   |
+| 2026-12-13 | Raster tiles from tile.openstreetmap.org, toned for light and dark with a CSS filter                     | CARTO's free basemaps now answer "API key required"; OSM allows normal viewing with attribution, no bulk or offline use                        |
+| 2026-12-13 | Search: one Filters panel instead of rows of pills; an Explore page when nothing is typed                | The page opened half empty; people, places, categories, years and recent uploads each lead to photos                                           |
 
 ## Open questions
 
