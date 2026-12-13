@@ -1,43 +1,25 @@
 'use client';
 
-import 'maplibre-gl/dist/maplibre-gl.css';
-import './maplibre';
 import type { AssetTile } from '@memory-vault/shared';
-import type { FeatureCollection, Point } from 'geojson';
-import type { GeoJSONSource } from 'maplibre-gl';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { MapPinOff } from 'lucide-react';
+import { MapPinOff, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { useTheme } from 'next-themes';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Layer,
-  Map,
-  NavigationControl,
-  Source,
-  type MapLayerMouseEvent,
-  type MapRef,
-} from 'react-map-gl/maplibre';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { MediaTile } from '@/components/media/media-tile';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PhotoViewer } from '@/components/viewer/photo-viewer';
 import { usePhotoParam } from '@/components/viewer/use-photo-param';
 import { libraryQueries } from '@/lib/library';
-import { MAP_STYLES, tokenColor } from './map-styles';
+import { canUseWebGL2, type Bbox, type MapView } from './map-common';
+import type { Unavailable } from './vector-map';
 
-type Bbox = [number, number, number, number];
-
-/** MapLibre bounds can run past ±180° when the world wraps; the API wants plain degrees. */
-function normaliseBounds(map: MapRef): Bbox {
-  const bounds = map.getBounds();
-  const south = Math.max(-90, bounds.getSouth());
-  const north = Math.min(90, bounds.getNorth());
-  if (bounds.getEast() - bounds.getWest() >= 360) return [-180, south, 180, north];
-  const wrap = (lng: number) => ((((lng + 180) % 360) + 360) % 360) - 180;
-  const round = (value: number) => Math.round(value * 1e5) / 1e5;
-  return [round(wrap(bounds.getWest())), round(south), round(wrap(bounds.getEast())), round(north)];
-}
+const loadingMap = () => <Skeleton className="size-full rounded-none" />;
+// Each kind of map loads only when it is used: MapLibre when the browser has WebGL2, Leaflet when not.
+const VectorMap = dynamic(() => import('./vector-map'), { ssr: false, loading: loadingMap });
+const TileMap = dynamic(() => import('./tile-map'), { ssr: false, loading: loadingMap });
 
 function AreaPanel({
   items,
@@ -97,12 +79,65 @@ function AreaPanel({
   );
 }
 
+const NOTES: Record<Unavailable, { first: string; again: string }> = {
+  graphics: {
+    first:
+      'Graphics acceleration is off in this browser right now. Restarting the browser usually brings the full map back.',
+    again: 'Graphics acceleration is still off. Restart the browser, then try again.',
+  },
+  network: {
+    first: 'The detailed map didn’t download. The connection may be slow or offline.',
+    again: 'The detailed map still didn’t download. Check the connection, then try again.',
+  },
+};
+
+/** Says why the map looks simpler, and brings the full map back when it can be shown. */
+function SimpleMapNote({
+  reason,
+  again,
+  onRetry,
+}: {
+  reason: Unavailable;
+  again: boolean;
+  onRetry: () => boolean;
+}) {
+  const [open, setOpen] = useState(true);
+  const [stillOff, setStillOff] = useState(again);
+  if (!open) return null;
+  return (
+    <div
+      role="status"
+      className="absolute top-3 left-3 z-[1000] max-w-xs rounded-lg border bg-surface/95 p-3 pr-9 text-sm shadow-md backdrop-blur"
+    >
+      <p className="font-medium">Simple map</p>
+      <p className="mt-0.5 text-ink-muted">{stillOff ? NOTES[reason].again : NOTES[reason].first}</p>
+      <Button
+        variant="outline"
+        size="sm"
+        className="mt-2.5"
+        onClick={() => {
+          if (!onRetry()) setStillOff(true);
+        }}
+      >
+        Try the full map
+      </Button>
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        aria-label="Close this note"
+        className="absolute top-1.5 right-1.5 grid size-8 place-items-center rounded-md text-ink-muted hover:bg-surface-sunken hover:text-ink"
+      >
+        <X className="size-4" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 export default function LibraryMap() {
   const { resolvedTheme } = useTheme();
   const dark = resolvedTheme === 'dark';
   const params = useSearchParams();
   const points = useQuery(libraryQueries.mapPoints());
-  const mapRef = useRef<MapRef>(null);
   const [bbox, setBbox] = useState<Bbox | null>(null);
   const viewer = usePhotoParam();
   const area = useInfiniteQuery({
@@ -110,33 +145,18 @@ export default function LibraryMap() {
     enabled: Boolean(bbox),
   });
   const areaItems = useMemo(() => area.data?.pages.flatMap((page) => page.items) ?? [], [area.data]);
-  const [colors, setColors] = useState<{ primary: string; onPrimary: string; surface: string } | null>(null);
+  // The vector map needs WebGL2 and its tile server; without either the simple map takes over.
+  const [engine, setEngine] = useState<'vector' | 'tiles'>(() => (canUseWebGL2() ? 'vector' : 'tiles'));
+  const [fallback, setFallback] = useState<{ reason: Unavailable; again: boolean }>({
+    reason: 'graphics',
+    again: false,
+  });
+  const retried = useRef(false);
+  // Where the map is now, so switching kinds of map keeps the place.
+  const current = useRef<{ latitude: number; longitude: number; zoom: number } | null>(null);
+  const [switchedAt, setSwitchedAt] = useState<MapView | null>(null);
 
-  // Paint colours come from the design tokens of the current theme.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      setColors({
-        primary: tokenColor('primary'),
-        onPrimary: tokenColor('on-primary'),
-        surface: tokenColor('surface'),
-      }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [dark]);
-
-  const geojson = useMemo<FeatureCollection<Point>>(
-    () => ({
-      type: 'FeatureCollection',
-      features: (points.data?.points ?? []).map(([id, latitude, longitude, video]) => ({
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [longitude, latitude] },
-        properties: { id, video },
-      })),
-    }),
-    [points.data],
-  );
-
-  const initialView = useMemo(() => {
+  const initialView = useMemo<MapView>(() => {
     const lat = Number(params.get('lat'));
     const lng = Number(params.get('lng'));
     if (params.get('lat') && Number.isFinite(lat) && Number.isFinite(lng)) {
@@ -147,38 +167,31 @@ export default function LibraryMap() {
     const lats = all.map((point) => point[1]);
     const lngs = all.map((point) => point[2]);
     return {
-      bounds: [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)] as Bbox,
-      fitBoundsOptions: { padding: 64, maxZoom: 12 },
+      bounds: [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)],
+      padding: 64,
+      maxZoom: 12,
     };
     // Only the first view: later data or URL changes must not move the map under the user.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [points.isSuccess]);
 
-  const onMoveEnd = useCallback(() => {
-    if (mapRef.current) setBbox(normaliseBounds(mapRef.current));
+  const onView = useCallback((view: { latitude: number; longitude: number; zoom: number }) => {
+    current.current = view;
+  }, []);
+  const toSimpleMap = useCallback((reason: Unavailable) => {
+    setFallback({ reason, again: retried.current });
+    setSwitchedAt(current.current);
+    setEngine('tiles');
+  }, []);
+  const retryFullMap = useCallback(() => {
+    if (!canUseWebGL2()) return false;
+    retried.current = true;
+    setSwitchedAt(current.current);
+    setEngine('vector');
+    return true;
   }, []);
 
-  const onClick = useCallback(
-    (event: MapLayerMouseEvent) => {
-      const feature = event.features?.[0];
-      const map = mapRef.current;
-      if (!feature || !map || feature.geometry.type !== 'Point') return;
-      const [longitude, latitude] = feature.geometry.coordinates as [number, number];
-      if (feature.properties?.cluster) {
-        const source = map.getSource<GeoJSONSource>('photos');
-        void source
-          ?.getClusterExpansionZoom(feature.properties.cluster_id as number)
-          .then((zoom) =>
-            map.easeTo({ center: [longitude, latitude], zoom: Math.min(zoom, 18), duration: 400 }),
-          );
-      } else {
-        viewer.open(String(feature.properties?.id));
-      }
-    },
-    [viewer],
-  );
-
-  if (points.isPending || !colors) return <Skeleton className="size-full rounded-none" />;
+  if (points.isPending) return <Skeleton className="size-full rounded-none" />;
   if (points.isError) {
     return (
       <div role="alert" className="m-auto p-8 text-center">
@@ -187,7 +200,7 @@ export default function LibraryMap() {
       </div>
     );
   }
-  if (geojson.features.length === 0) {
+  if (points.data.points.length === 0) {
     return (
       <div className="m-auto max-w-sm p-8 text-center">
         <span className="mx-auto grid size-12 place-items-center rounded-full bg-surface-sunken text-ink-muted ring-1 ring-border">
@@ -201,60 +214,25 @@ export default function LibraryMap() {
     );
   }
 
+  const shared = {
+    points: points.data.points,
+    view: switchedAt ?? initialView,
+    dark,
+    onArea: setBbox,
+    onView,
+    onOpen: viewer.open,
+  };
   return (
     <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <div className="relative min-h-0 min-w-0 flex-1">
-        <Map
-          ref={mapRef}
-          initialViewState={initialView}
-          mapStyle={dark ? MAP_STYLES.dark : MAP_STYLES.light}
-          interactiveLayerIds={['clusters', 'points']}
-          onClick={onClick}
-          onLoad={onMoveEnd}
-          onMoveEnd={onMoveEnd}
-          cursor="auto"
-          style={{ width: '100%', height: '100%' }}
-          attributionControl={{ compact: true }}
-        >
-          <NavigationControl position="top-right" showCompass={false} />
-          <Source id="photos" type="geojson" data={geojson} cluster clusterRadius={48} clusterMaxZoom={16}>
-            <Layer
-              id="clusters"
-              type="circle"
-              filter={['has', 'point_count']}
-              paint={{
-                'circle-color': colors.primary,
-                'circle-opacity': 0.92,
-                'circle-radius': ['step', ['get', 'point_count'], 15, 25, 19, 250, 24, 2500, 30],
-                'circle-stroke-width': 3,
-                'circle-stroke-color': colors.surface,
-              }}
-            />
-            <Layer
-              id="cluster-count"
-              type="symbol"
-              filter={['has', 'point_count']}
-              layout={{
-                'text-field': ['get', 'point_count_abbreviated'],
-                'text-font': ['Noto Sans Regular'],
-                'text-size': 12,
-                'text-allow-overlap': true,
-              }}
-              paint={{ 'text-color': colors.onPrimary }}
-            />
-            <Layer
-              id="points"
-              type="circle"
-              filter={['!', ['has', 'point_count']]}
-              paint={{
-                'circle-color': colors.primary,
-                'circle-radius': 7,
-                'circle-stroke-width': 2.5,
-                'circle-stroke-color': colors.surface,
-              }}
-            />
-          </Source>
-        </Map>
+        {engine === 'vector' ? (
+          <VectorMap key="vector" {...shared} onUnavailable={toSimpleMap} />
+        ) : (
+          <>
+            <TileMap key="tiles" {...shared} />
+            <SimpleMapNote reason={fallback.reason} again={fallback.again} onRetry={retryFullMap} />
+          </>
+        )}
       </div>
       <AreaPanel
         items={areaItems}

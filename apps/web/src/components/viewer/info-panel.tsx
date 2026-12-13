@@ -13,19 +13,15 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { StaticMap } from '@/components/map/static-map';
+import { RASTER } from '@/components/map/map-common';
 import { FaceThumb } from '@/components/people/face-thumb';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatWallTime } from '@/lib/format';
 import { sourceLabel } from '@/lib/sources';
-
-const MiniMap = dynamic(() => import('@/components/map/mini-map'), {
-  ssr: false,
-  loading: () => <Skeleton className="size-full rounded-none" />,
-});
 
 const timeSources: Record<string, string> = {
   exif: 'From the camera',
@@ -174,11 +170,9 @@ export function InfoPanel({
                 {detail.location.altitude !== null ? ` · ${Math.round(detail.location.altitude)} m` : ''}
               </p>
               <div className="mt-3 h-40 overflow-hidden rounded-md ring-1 ring-border">
-                <MiniMap latitude={detail.location.latitude} longitude={detail.location.longitude} dark />
+                <StaticMap latitude={detail.location.latitude} longitude={detail.location.longitude} dark />
               </div>
-              <p className="mt-1 text-xs text-ink-subtle">
-                Map © OpenMapTiles © OpenStreetMap contributors, via OpenFreeMap
-              </p>
+              <p className="mt-1 text-xs text-ink-subtle">{RASTER.credit}</p>
               <Link
                 href={`/map?lat=${detail.location.latitude}&lng=${detail.location.longitude}&z=13`}
                 className="mt-2 inline-flex min-h-9 items-center text-xs font-medium underline-offset-4 hover:underline"

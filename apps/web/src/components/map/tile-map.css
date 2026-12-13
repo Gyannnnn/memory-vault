@@ -1,0 +1,62 @@
+/* The simple map (Leaflet) in the app's colours, light and dark. */
+
+.tile-map.leaflet-container {
+  background: var(--color-surface-sunken);
+  font: inherit;
+}
+
+.tile-map .leaflet-bar {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.tile-map .leaflet-bar a {
+  width: 36px;
+  height: 36px;
+  line-height: 34px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border-bottom-color: var(--color-border);
+}
+
+.tile-map .leaflet-bar a:hover {
+  background: var(--color-surface-sunken);
+}
+
+.tile-map .leaflet-control-attribution {
+  background: color-mix(in oklab, var(--color-surface) 85%, transparent);
+  color: var(--color-ink-muted);
+}
+
+.tile-map .leaflet-control-attribution a {
+  color: inherit;
+}
+
+.tile-map-cluster,
+.tile-map-point {
+  border-radius: 9999px;
+  background: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-surface);
+}
+
+.tile-map-cluster {
+  display: grid;
+  place-items: center;
+  color: var(--color-on-primary);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.92;
+}
+
+.tile-map-point {
+  box-shadow: 0 0 0 2.5px var(--color-surface);
+}
+
+.tile-map-cluster:focus-visible,
+.tile-map-point:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
