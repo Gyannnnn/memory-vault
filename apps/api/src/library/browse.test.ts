@@ -7,6 +7,7 @@ import type {
   AssetDetail,
   AssetPage,
   AssetTile,
+  ExploreResponse,
   FolderListing,
   TimelineResponse,
 } from '@memory-vault/shared';
@@ -288,6 +289,23 @@ describe('search', () => {
     expect(new Set(seen).size).toBe(7);
   });
 
+  it('sorts oldest first when asked, paging in that order', async () => {
+    const all = async (order: string) => {
+      const seen: string[] = [];
+      let cursor: string | null | undefined;
+      do {
+        const page = await search(`limit=3&order=${order}${cursor ? `&cursor=${cursor}` : ''}`);
+        seen.push(...page.items.map((item) => item.id));
+        cursor = page.nextCursor;
+      } while (cursor);
+      return seen;
+    };
+    const newest = await all('newest');
+    expect(newest).toHaveLength(7);
+    expect(await all('oldest')).toEqual([...newest].reverse());
+    expect((await api().get('/v1/assets?order=random').set(bearer(alice.accessToken))).status).toBe(400);
+  });
+
   it('never returns another user’s files', async () => {
     const bobsView = await get<AssetPage>(bob, '/v1/assets?q=kora');
     expect(bobsView.items.map((item) => item.id)).toEqual([ids.bobs]);
@@ -317,6 +335,66 @@ describe('search', () => {
       { id: 'phone:s21fe', count: 6 },
       { id: 'laptop:s21fe', count: 1 },
     ]);
+  });
+});
+
+describe('explore', () => {
+  it('offers places, years and collections with a photo each, counted as their search finds them', async () => {
+    const explore = await get<ExploreResponse>(alice, '/v1/search/explore');
+    const total = async (query: string) => (await get<AssetPage>(alice, `/v1/assets?${query}`)).total;
+
+    expect(explore.places.map((place) => [place.name, place.ids, place.count, place.cover?.id])).toEqual([
+      ['Koraput', [1], 2, ids.newYear],
+      ['Bengaluru', [2], 1, ids.lateNight],
+    ]);
+    expect(explore.places[0]!.cover?.thumb?.sm).toMatch(/^https?:/);
+
+    expect(explore.years.map((year) => [year.year, year.cover?.id])).toEqual([
+      [2025, ids.lateNight],
+      [2024, ids.video],
+    ]);
+    for (const year of explore.years)
+      expect(year.count).toBe(await total(`from=${year.year}-01-01&to=${year.year}-12-31`));
+
+    const collections = Object.fromEntries(explore.collections.map((item) => [item.key, item]));
+    expect(Object.keys(collections).sort()).toEqual(['camera', 'documents', 'videos', 'whatsapp']);
+    expect(collections.videos).toMatchObject({ count: 1, cover: { id: ids.video } });
+    expect(collections.whatsapp).toMatchObject({ count: 1, cover: { id: ids.whatsapp } });
+    expect(collections.documents?.count).toBe(await total('kind=document'));
+    expect(collections.camera?.count).toBe(await total('q=Camera'));
+
+    // Latest uploads: photos and videos only, the owner's only.
+    expect(explore.recent.map((tile) => tile.id).sort()).toEqual(
+      [ids.newYear, ids.lateNight, ids.whatsapp, ids.video, ids.fileDate, ids.unprocessed].sort(),
+    );
+    expect(explore.recent[0]?.id).toBe(ids.unprocessed);
+    expect(explore.people).toEqual([]);
+
+    const bobs = await get<ExploreResponse>(bob, '/v1/search/explore');
+    expect(bobs.recent.map((tile) => tile.id)).toEqual([ids.bobs]);
+    expect(bobs.places.map((place) => place.count)).toEqual([1]);
+  });
+
+  it('puts a favourite on the cover and offers Favourites', async () => {
+    await api()
+      .post('/v1/assets/favorite')
+      .set(bearer(alice.accessToken))
+      .send({ ids: [ids.newYear], favorite: true })
+      .expect(200);
+    try {
+      const explore = await get<ExploreResponse>(alice, '/v1/search/explore');
+      expect(explore.years.find((year) => year.year === 2025)?.cover?.id).toBe(ids.newYear);
+      expect(explore.collections.find((item) => item.key === 'favorites')).toMatchObject({
+        count: 1,
+        cover: { id: ids.newYear },
+      });
+    } finally {
+      await api()
+        .post('/v1/assets/favorite')
+        .set(bearer(alice.accessToken))
+        .send({ ids: [ids.newYear], favorite: false })
+        .expect(200);
+    }
   });
 });
 

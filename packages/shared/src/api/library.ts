@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AssetFace } from './people';
+import type { AssetFace, PersonSummary } from './people';
 import { mediaKinds, type MediaKind } from '../media-kinds';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
@@ -53,6 +53,8 @@ export const assetSearchQuery = z.object({
     .optional(),
   /** "1": only favourites. */
   favorite: z.literal('1').optional(),
+  /** By capture time; newest first unless asked. */
+  order: z.enum(['newest', 'oldest']).optional(),
   cursor: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(120),
 });
@@ -74,9 +76,24 @@ export interface AssetSearchQuery {
   /** Comma-separated person ids. */
   person?: string;
   favorite?: '1';
+  order?: 'newest' | 'oldest';
   cursor?: string;
   limit?: number;
 }
+
+/**
+ * Collections the Search page offers before anything is typed: each is just a search, so its
+ * count is what that search finds.
+ */
+export const EXPLORE_COLLECTIONS = {
+  favorites: { favorite: '1' },
+  videos: { kind: 'video' },
+  screenshots: { q: 'Screenshots' },
+  whatsapp: { q: 'WhatsApp' },
+  documents: { kind: 'document' },
+  camera: { q: 'Camera' },
+} as const satisfies Record<string, AssetSearchQuery>;
+export type ExploreCollection = keyof typeof EXPLORE_COLLECTIONS;
 
 export const timelineMonthParam = month;
 export const onThisDayQuery = z.object({ date: isoDate });
@@ -212,6 +229,20 @@ export interface FacetsResponse {
   kinds: { kind: MediaKind; count: number }[];
   /** Named people, most photos first. */
   people: { id: string; name: string; count: number }[];
+}
+
+/** The Search page before anything is typed: ways in, each with a photo from it. */
+export interface ExploreResponse {
+  /** Not hidden; favourites, then named, then most photos. */
+  people: PersonSummary[];
+  /** Most photos first; `ids` are every place with that name. */
+  places: (PlaceSummary & { ids: number[]; count: number; cover: AssetTile | null })[];
+  /** Newest first. */
+  years: { year: number; count: number; cover: AssetTile | null }[];
+  /** Only collections with something in them. */
+  collections: { key: ExploreCollection; count: number; cover: AssetTile | null }[];
+  /** The latest uploads. */
+  recent: AssetTile[];
 }
 
 export interface OnThisDayResponse {

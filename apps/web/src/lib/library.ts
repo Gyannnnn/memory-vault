@@ -9,6 +9,7 @@ import type {
   AssetPage,
   AssetSearchQuery,
   AssetTile,
+  ExploreResponse,
   FacetsResponse,
   FolderListing,
   MapPointsResponse,
@@ -46,6 +47,13 @@ export const libraryQueries = {
       queryKey: ['facets'],
       queryFn: () => api<FacetsResponse>('/search/facets'),
       staleTime: 10 * 60_000,
+    }),
+  /** The Search page before anything is typed. */
+  explore: () =>
+    queryOptions({
+      queryKey: ['explore'],
+      queryFn: () => api<ExploreResponse>('/search/explore'),
+      staleTime: MEDIA_STALE_MS,
     }),
   onThisDay: (date: string) =>
     queryOptions({

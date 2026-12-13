@@ -127,6 +127,29 @@ export class PeopleService {
     }));
   }
 
+  /** The people most worth showing first: not hidden; favourites, then named, then most photos. */
+  top(userId: string, limit: number): Promise<PersonSummary[]> {
+    return withUser(this.ctx.db, userId, async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT p.id FROM people p
+        JOIN faces f ON f.person_id = p.id JOIN assets a ON a.id = f.asset_id
+        WHERE p.user_id = ${userId}::uuid AND NOT p.hidden AND ${visible(userId)}
+        GROUP BY p.id
+        ORDER BY (p.favorite_at IS NOT NULL) DESC, (p.name IS NOT NULL) DESC,
+                 count(DISTINCT a.id) DESC, p.id
+        LIMIT ${limit}`;
+      const ids = rows.map((row) => row.id);
+      if (ids.length === 0) return [];
+      const people = new Map(
+        (await this.summaries(tx, userId, Prisma.sql`p.id = ANY(${ids}::uuid[])`)).map((person) => [
+          person.id,
+          person,
+        ]),
+      );
+      return ids.map((id) => people.get(id)).filter((person): person is PersonSummary => Boolean(person));
+    });
+  }
+
   get(userId: string, id: string): Promise<PersonSummary> {
     return withUser(this.ctx.db, userId, async (tx) => {
       const owned = await this.owned(tx, userId, id);

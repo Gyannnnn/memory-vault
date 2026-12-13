@@ -79,7 +79,7 @@ export function UploadProvider({ children, enabled = true }: { children: ReactNo
   useEffect(() => {
     if (finished <= seen.current) return;
     seen.current = finished;
-    for (const key of ['timeline', 'search', 'folder', 'facets', 'map-points'])
+    for (const key of ['timeline', 'search', 'folder', 'facets', 'map-points', 'explore'])
       void queryClient.invalidateQueries({ queryKey: [key] });
   }, [finished, queryClient]);
 

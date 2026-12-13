@@ -25,6 +25,7 @@ import {
   setTripHomeRequest,
   trashRequest,
   verifyAssetsRequest,
+  type ExploreResponse,
 } from '@memory-vault/shared';
 import { audit } from '../auth/audit';
 import type { AppContext } from '../context';
@@ -234,6 +235,13 @@ export function libraryRoutes(ctx: AppContext): Router {
 
   router.get('/search/facets', async (request, response) => {
     response.json(await browse.facets(authOf(request).userId));
+  });
+
+  router.get('/search/explore', async (request, response) => {
+    const { userId } = authOf(request);
+    const [library, top] = await Promise.all([browse.explore(userId), people.top(userId, 12)]);
+    const body: ExploreResponse = { people: top, ...library };
+    response.json(body);
   });
 
   router.get(['/folders', '/folders/:id'], async (request, response) => {

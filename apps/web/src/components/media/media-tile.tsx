@@ -21,6 +21,8 @@ const kindLabels: Record<AssetTile['kind'], string> = {
 export function tileLabel(tile: AssetTile): string {
   const label = [
     kindLabels[tile.kind],
+    // The length is printed on the tile, so it is part of the name too.
+    tile.kind === 'video' && tile.durationMs ? formatClock(tile.durationMs) : null,
     formatWallTime(tile.localAt),
     tile.favorite ? 'favourite' : null,
     tile.pending ? 'preview still being made' : null,

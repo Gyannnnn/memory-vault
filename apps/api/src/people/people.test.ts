@@ -2,7 +2,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AssetDetail, AssetPage, FacetsResponse, PeopleList, PersonSummary } from '@memory-vault/shared';
+import type {
+  AssetDetail,
+  AssetPage,
+  ExploreResponse,
+  FacetsResponse,
+  PeopleList,
+  PersonSummary,
+} from '@memory-vault/shared';
 import { bearer, createHarness, signUp, type Harness, type SignedInUser } from '../../test/helpers';
 import { newId, withUser } from '../db';
 import { originalKey, thumbKey } from '../storage/keys';
@@ -190,6 +197,16 @@ describe('people', () => {
       ['Anita Das', 6],
       ['Rahul', 5],
     ]);
+    // The Search page shows them with their faces: a favourite first, then most photos.
+    await as(alice).patch(`/v1/people/${rahul.id}`, { favorite: true });
+    const explore = (await as(alice).get('/v1/search/explore')).body as ExploreResponse;
+    expect(explore.people.map((person) => [person.name, person.count])).toEqual([
+      ['Rahul', 5],
+      ['Anita Das', 6],
+    ]);
+    expect(explore.people[0]!.cover?.src).toContain('/thumbs/');
+    expect(((await as(bob).get('/v1/search/explore')).body as ExploreResponse).people).toEqual([]);
+    await as(alice).patch(`/v1/people/${rahul.id}`, { favorite: false });
   });
 
   it('keeps text read in a photo with it, and finds the photo by that text', async () => {

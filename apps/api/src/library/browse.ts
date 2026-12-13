@@ -1,14 +1,17 @@
-import type {
-  AssetDetail,
-  AssetPage,
+import {
   assetSearchQuery,
-  AssetTile,
-  FacetsResponse,
-  FolderListing,
-  MapPointsResponse,
-  MediaKind,
-  OnThisDayResponse,
-  TimelineResponse,
+  EXPLORE_COLLECTIONS,
+  type AssetDetail,
+  type AssetPage,
+  type AssetTile,
+  type ExploreCollection,
+  type ExploreResponse,
+  type FacetsResponse,
+  type FolderListing,
+  type MapPointsResponse,
+  type MediaKind,
+  type OnThisDayResponse,
+  type TimelineResponse,
 } from '@memory-vault/shared';
 import type { z } from 'zod';
 import type { AppContext } from '../context';
@@ -41,6 +44,13 @@ export const TILE_COLUMNS = Prisma.sql`
   a.duration_ms, a.is_motion_photo, a.sha256, a.processed_at IS NULL AS pending,
   a.favorite_at IS NOT NULL AS favorite,
   EXISTS (SELECT 1 FROM derivatives d WHERE d.asset_id = a.id AND d.variant = 'sm') AS has_thumb`;
+
+/** Has a small preview, so it can stand for a group of photos. */
+const HAS_THUMB = Prisma.sql`EXISTS (SELECT 1 FROM derivatives d WHERE d.asset_id = a.id AND d.variant = 'sm')`;
+/** Which photo stands for a group: a favourite if there is one, else the newest. */
+const COVER_ORDER = Prisma.sql`(a.favorite_at IS NOT NULL) DESC, a.local_at DESC, a.id DESC`;
+const NEWEST = Prisma.sql`a.local_at DESC, a.id DESC`;
+const OLDEST = Prisma.sql`a.local_at ASC, a.id ASC`;
 
 export const visible = (userId: string) =>
   Prisma.sql`a.user_id = ${userId}::uuid AND a.status = 'verified' AND a.deleted_at IS NULL`;
@@ -110,11 +120,16 @@ export class BrowseService {
     );
   }
 
-  private tileRows(tx: Tx, where: Prisma.Sql, limit?: number): Promise<TileRow[]> {
+  private tileRows(
+    tx: Tx,
+    where: Prisma.Sql,
+    limit?: number,
+    order: Prisma.Sql = NEWEST,
+  ): Promise<TileRow[]> {
     return tx.$queryRaw<TileRow[]>`
       SELECT ${TILE_COLUMNS} FROM assets a
       WHERE ${where}
-      ORDER BY a.local_at DESC, a.id DESC
+      ORDER BY ${order}
       ${limit ? Prisma.sql`LIMIT ${limit}` : Prisma.empty}`;
   }
 
@@ -210,17 +225,22 @@ export class BrowseService {
     return Prisma.join(conditions, ' AND ');
   }
 
-  /** Filtered, newest first, in pages. The first page also carries the total. */
+  /** Filtered, newest (or oldest) first, in pages. The first page also carries the total. */
   search(userId: string, query: SearchInput): Promise<AssetPage> {
     const cursor = query.cursor ? decodeCursor(query.cursor) : null;
     const where = this.searchConditions(userId, query);
+    const oldest = query.order === 'oldest';
+    const after = cursor
+      ? oldest
+        ? Prisma.sql`(a.local_at, a.id) > (${cursor.localAt}::timestamp, ${cursor.id}::uuid)`
+        : Prisma.sql`(a.local_at, a.id) < (${cursor.localAt}::timestamp, ${cursor.id}::uuid)`
+      : null;
     return withUser(this.ctx.db, userId, async (tx) => {
       const rows = await this.tileRows(
         tx,
-        cursor
-          ? Prisma.sql`${where} AND (a.local_at, a.id) < (${cursor.localAt}::timestamp, ${cursor.id}::uuid)`
-          : where,
+        after ? Prisma.sql`${where} AND ${after}` : where,
         query.limit + 1,
+        oldest ? OLDEST : NEWEST,
       );
       const page = rows.slice(0, query.limit);
       const total = cursor
@@ -276,6 +296,99 @@ export class BrowseService {
         WHERE p.name IS NOT NULL AND NOT p.hidden AND ${where}
         GROUP BY p.id, p.name ORDER BY 3 DESC, 2 LIMIT 50`;
       return { years, cameras, places, sources, kinds, people };
+    });
+  }
+
+  /**
+   * The Search page before anything is typed: the main places, years and collections, each
+   * with a photo from it, and the latest uploads. Each count is what the matching search finds.
+   * People come from the people service.
+   */
+  explore(userId: string): Promise<Omit<ExploreResponse, 'people'>> {
+    return withUser(this.ctx.db, userId, async (tx) => {
+      const where = visible(userId);
+      const places = await tx.$queryRaw<
+        {
+          id: number;
+          ids: number[];
+          name: string;
+          admin1: string | null;
+          country: string | null;
+          count: number;
+          cover_id: string | null;
+        }[]
+      >`
+        WITH grouped AS (
+          SELECT min(p.id) AS id, array_agg(DISTINCT p.id) AS ids, p.name,
+                 p.admin1_name AS admin1, p.country_name AS country, count(*)::int AS count
+          FROM assets a JOIN places p ON p.id = a.place_id
+          WHERE ${where}
+          GROUP BY p.name, p.admin1_name, p.country_name
+          ORDER BY count(*) DESC, p.name LIMIT 12
+        )
+        SELECT g.*, (
+          SELECT a.id FROM assets a
+          WHERE ${where} AND ${MEDIA} AND ${HAS_THUMB} AND a.place_id = ANY(g.ids)
+          ORDER BY ${COVER_ORDER} LIMIT 1
+        ) AS cover_id
+        FROM grouped g ORDER BY g.count DESC, g.name`;
+      const years = await tx.$queryRaw<{ year: number; count: number; cover_id: string | null }[]>`
+        WITH counted AS (
+          SELECT extract(year FROM a.local_at)::int AS year, count(*)::int AS count
+          FROM assets a WHERE ${where} AND a.local_at IS NOT NULL GROUP BY 1
+        )
+        SELECT c.year, c.count, (
+          SELECT a.id FROM assets a
+          WHERE ${where} AND ${MEDIA} AND ${HAS_THUMB}
+            AND a.local_at >= make_timestamp(c.year, 1, 1, 0, 0, 0)
+            AND a.local_at < make_timestamp(c.year + 1, 1, 1, 0, 0, 0)
+          ORDER BY ${COVER_ORDER} LIMIT 1
+        ) AS cover_id
+        FROM counted c ORDER BY c.year DESC`;
+      const collections: { key: ExploreCollection; count: number; cover_id: string | null }[] = [];
+      for (const key of Object.keys(EXPLORE_COLLECTIONS) as ExploreCollection[]) {
+        const conditions = this.searchConditions(userId, assetSearchQuery.parse(EXPLORE_COLLECTIONS[key]));
+        const [row] = await tx.$queryRaw<{ count: number; cover_id: string | null }[]>`
+          SELECT count(*)::int AS count, (
+            SELECT a.id FROM assets a WHERE ${conditions} AND ${HAS_THUMB} ORDER BY ${COVER_ORDER} LIMIT 1
+          ) AS cover_id
+          FROM assets a WHERE ${conditions}`;
+        if (row && row.count > 0) collections.push({ key, ...row });
+      }
+      const recent = await this.tileRows(
+        tx,
+        Prisma.sql`${where} AND ${MEDIA}`,
+        12,
+        Prisma.sql`a.created_at DESC, a.id DESC`,
+      );
+
+      const coverIds = [
+        ...new Set(
+          [...places, ...years, ...collections]
+            .map((row) => row.cover_id)
+            .filter((id): id is string => id !== null),
+        ),
+      ];
+      const covers = new Map(
+        (
+          await this.toTiles(
+            userId,
+            coverIds.length
+              ? await this.tileRows(tx, Prisma.sql`${where} AND a.id = ANY(${coverIds}::uuid[])`)
+              : [],
+          )
+        ).map((tile) => [tile.id, tile]),
+      );
+      const cover = (id: string | null) => (id ? (covers.get(id) ?? null) : null);
+      return {
+        places: places.map(({ cover_id, ...place }) => ({ ...place, cover: cover(cover_id) })),
+        years: years.map(({ cover_id, ...year }) => ({ ...year, cover: cover(cover_id) })),
+        collections: collections.map(({ cover_id, ...collection }) => ({
+          ...collection,
+          cover: cover(cover_id),
+        })),
+        recent: await this.toTiles(userId, recent),
+      };
     });
   }
 

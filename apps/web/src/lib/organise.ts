@@ -51,6 +51,7 @@ export function refreshLibrary(queryClient: QueryClient) {
     'on-this-day',
     'map-points',
     'facets',
+    'explore',
   ])
     void queryClient.invalidateQueries({ queryKey: [key] });
 }
@@ -161,7 +162,7 @@ export const trash = {
 };
 
 const peopleChanged = (queryClient: QueryClient) => {
-  for (const key of ['people', 'search', 'asset', 'facets'])
+  for (const key of ['people', 'search', 'asset', 'facets', 'explore'])
     void queryClient.invalidateQueries({ queryKey: [key] });
 };
 
